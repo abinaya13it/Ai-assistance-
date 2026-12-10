@@ -100,7 +100,11 @@ function ResumePanel({
       setAnalysis(data.analysis);
       setStep("results");
     } catch (error: any) {
-      setError(error?.response?.data?.message);
+      setError(
+        error?.response?.data?.message ||
+          error?.response?.data?.error ||
+          "Failed to analyze resume.",
+      );
       setStep("upload");
     } finally {
       clearInterval(interval);
