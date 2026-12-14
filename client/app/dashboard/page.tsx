@@ -2,17 +2,41 @@
 
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { PlacementReadinessPanel } from "@/components/PlacementReadinessPanel";
+import { ProtectedRoute } from "@/components/ProtectedRoute";
 import { useAuth } from "@/hooks/useAuth";
+import { hasPermission } from "@/lib/auth";
 import axiosInstance from "@/lib/axios";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
+interface MentorFeedbackItem {
+  _id: string;
+  rating: number;
+  strengths: string[];
+  actionItems: string[];
+  comment: string;
+  createdAt: string;
+  mentorId?: { name: string; email: string };
+  interviewId?: { domain: string; company?: string | null; score: number };
+}
 interface Interview {
   id: string;
   date: string;
   score: number;
   duration: number;
   topic: string;
+  company?: string | null;
+  companyType?: string | null;
+}
+
+interface CompanyProfile {
+  id: string;
+  name: string;
+  type: string;
+  defaultDifficulty: "Easy" | "Medium" | "Hard";
+  passingBar: number;
+  style: string;
 }
 
 interface ResumeAnalysis {
@@ -447,18 +471,23 @@ const page = () => {
   const [dataLoading, setDataLoading] = useState(true);
   const [ShowDomainSelector, setShowDomainSelector] = useState(false);
   const [hoveredDomain, setHoveredDomain] = useState<string | null>(null);
-  const [filterDomain, setFilterDomain] = useState<String>("All");
-  const [activeTab, setActiveTab] = useState<"history" | "resume">("history");
+  const [companies, setCompanies] = useState<CompanyProfile[]>([]);
+  const [selectedCompany, setSelectedCompany] = useState<string>("");
+  const [mentorFeedback, setMentorFeedback] = useState<MentorFeedbackItem[]>([]);
+  const [filterDomain, setFilterDomain] = useState<string>("All");
+  const [activeTab, setActiveTab] = useState<
+    "history" | "resume" | "readiness" | "mentor"
+  >("history");
 
   useEffect(() => {
-    if (!authLoading && !isLoggedIn) {
-      router.push("/login");
+    if (isLoggedIn) {
+      fetchInterviews();
+      fetchCompanies();
+      if (hasPermission(user, "mentor:feedback_read")) {
+        fetchMentorFeedback();
+      }
     }
-  }, [isLoggedIn, authLoading, router]);
-
-  useEffect(() => {
-    if (isLoggedIn) fetchInterviews();
-  }, [isLoggedIn]);
+  }, [isLoggedIn, user]);
   const fetchInterviews = async () => {
     try {
       setDataLoading(true);
@@ -470,8 +499,26 @@ const page = () => {
       setDataLoading(false);
     }
   };
-  const handleSelectDomain = (domain: string) => {
-    router.push(`/interview?domain=${encodeURIComponent(domain)}`);
+  const fetchCompanies = async () => {
+    try {
+      const { data } = await axiosInstance.get("/api/interviews/companies");
+      setCompanies(data.companies || []);
+    } catch (error) {
+      console.error("Failed to fetch company profiles:", error);
+    }
+  };
+  const fetchMentorFeedback = async () => {
+    try {
+      const { data } = await axiosInstance.get("/api/mentor/my-feedback");
+      setMentorFeedback(data.feedback || []);
+    } catch (error) {
+      console.error("Failed to fetch mentor feedback:", error);
+    }
+  };
+  const handleSelectDomain = (domain: string, company?: string | null) => {
+    const params = new URLSearchParams({ domain });
+    if (company) params.set("company", company);
+    router.push(`/interview?${params.toString()}`);
   };
   if (authLoading) {
     return (
@@ -505,7 +552,8 @@ const page = () => {
       : interviews.filter((i) => i.topic === filterDomain);
 
   return (
-    <div className="min-h-screen bg-background">
+    <ProtectedRoute requiredPermissions={["interview:read_own", "placement:read_own"]}>
+      <div className="min-h-screen bg-background">
       <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8 md:py-12 space-y-8">
         {/* ── Header ── */}
         <section className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
@@ -614,12 +662,12 @@ const page = () => {
           </Card>
         )}
         <section>
-          <div className="flex items-center gap-1 mb-6 border-b border-border/50">
-            {(["history", "resume"] as const).map((tab) => (
+          <div className="flex items-center gap-1 mb-6 border-b border-border/50 overflow-x-auto">
+            {(["history", "resume", "readiness", "mentor"] as const).map((tab) => (
               <button
                 key={tab}
                 onClick={() => setActiveTab(tab)}
-                className={`px-4 py-2.5 text-sm font-semibold border-b-2 -mb-px transition-all ${
+                className={`px-4 py-2.5 text-sm font-semibold border-b-2 -mb-px transition-all whitespace-nowrap ${
                   activeTab === tab
                     ? "border-primary text-primary"
                     : "border-transparent text-muted-foreground hover:text-foreground"
@@ -627,7 +675,11 @@ const page = () => {
               >
                 {tab === "history"
                   ? "📋 Interview History"
-                  : "📄 Resume Analysis"}
+                  : tab === "resume"
+                    ? "📄 Resume Analysis"
+                    : tab === "readiness"
+                      ? "🎯 Placement Readiness"
+                      : `🎓 Mentor Feedback (${mentorFeedback.length})`}
               </button>
             ))}
           </div>
@@ -723,6 +775,11 @@ const page = () => {
                               <p className="font-semibold text-foreground text-sm truncate">
                                 {interview.topic}
                               </p>
+                              {interview.company && (
+                                <span className="text-[11px] px-2 py-0.5 rounded-full border border-primary/25 bg-primary/10 text-primary font-medium">
+                                  🏢 {interview.company}
+                                </span>
+                              )}
                               <ScoreBadge score={interview.score} />
                             </div>
                             <div className="flex flex-wrap gap-x-4 gap-y-0.5 text-xs text-muted-foreground">
@@ -766,7 +823,7 @@ const page = () => {
                               size="sm"
                               className="rounded-full text-xs bg-gradient-to-r from-primary to-accent hover:opacity-90 text-white"
                               onClick={() =>
-                                handleSelectDomain(interview.topic)
+                                handleSelectDomain(interview.topic, interview.company)
                               }
                             >
                               Retake
@@ -783,6 +840,64 @@ const page = () => {
           {activeTab === "resume" && (
             <ResumePanel onDomainSelect={handleSelectDomain} />
           )}
+          {activeTab === "readiness" && (
+            <PlacementReadinessPanel onStartInterview={handleSelectDomain} />
+          )}
+          {activeTab === "mentor" && (
+            <Card className="p-5 border border-border/50 space-y-4">
+              <h3 className="text-sm font-bold text-foreground">
+                🎓 Mentor Coaching Feedback
+              </h3>
+              {mentorFeedback.length === 0 ? (
+                <p className="text-xs text-muted-foreground">
+                  No mentor feedback has been posted for your account yet.
+                </p>
+              ) : (
+                <div className="space-y-3">
+                  {mentorFeedback.map((fb) => (
+                    <div
+                      key={fb._id}
+                      className="p-4 rounded-xl border border-border/50 bg-muted/20 space-y-2 text-xs"
+                    >
+                      <div className="flex items-center justify-between flex-wrap gap-2">
+                        <span className="font-bold text-foreground">
+                          {fb.mentorId?.name || "Mentor"} · {"★".repeat(fb.rating)} (
+                          {fb.rating}/5)
+                        </span>
+                        <span className="text-muted-foreground">
+                          {new Date(fb.createdAt).toLocaleDateString()}
+                        </span>
+                      </div>
+                      {fb.interviewId && (
+                        <p className="text-[11px] text-primary font-medium">
+                          Interview: {fb.interviewId.domain}
+                          {fb.interviewId.company
+                            ? ` (${fb.interviewId.company})`
+                            : ""}{" "}
+                          — {fb.interviewId.score}%
+                        </p>
+                      )}
+                      <p className="text-muted-foreground">{fb.comment}</p>
+                      {(fb.strengths?.length > 0 || fb.actionItems?.length > 0) && (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                          {fb.strengths?.length > 0 && (
+                            <p className="text-[11px] text-green-600 dark:text-green-400">
+                              ✓ Strengths: {fb.strengths.join(", ")}
+                            </p>
+                          )}
+                          {fb.actionItems?.length > 0 && (
+                            <p className="text-[11px] text-orange-600 dark:text-orange-400">
+                              → Next steps: {fb.actionItems.join(", ")}
+                            </p>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </Card>
+          )}
         </section>
       </div>
       {ShowDomainSelector && (
@@ -792,14 +907,14 @@ const page = () => {
             if (e.target === e.currentTarget) setShowDomainSelector(false);
           }}
         >
-          <Card className="w-full max-w-xl p-6 border border-border shadow-2xl">
-            <div className="flex items-start justify-between mb-6">
+          <Card className="w-full max-w-2xl p-6 border border-border shadow-2xl max-h-[90vh] overflow-y-auto">
+            <div className="flex items-start justify-between mb-5">
               <div>
                 <h2 className="text-xl font-black text-foreground mb-1">
-                  Pick a Domain
+                  Start Mock Interview
                 </h2>
                 <p className="text-sm text-muted-foreground">
-                  Choose what you want to practice today
+                  Optional: simulate a target company, then pick your domain
                 </p>
               </div>
               <button
@@ -810,6 +925,65 @@ const page = () => {
               </button>
             </div>
 
+            {companies.length > 0 && (
+              <div className="mb-5">
+                <p className="text-xs font-bold text-foreground mb-2">
+                  🏢 Target Company Simulation (Optional)
+                </p>
+                <div className="flex flex-wrap gap-1.5 mb-2">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedCompany("")}
+                    className={`text-xs px-3 py-1.5 rounded-full border font-medium transition-all ${
+                      selectedCompany === ""
+                        ? "bg-primary text-primary-foreground border-primary"
+                        : "border-border/60 text-muted-foreground hover:border-primary/40 hover:text-foreground"
+                    }`}
+                  >
+                    Standard Adaptive
+                  </button>
+                  {companies.map((c) => (
+                    <button
+                      type="button"
+                      key={c.id}
+                      onClick={() => setSelectedCompany(c.name)}
+                      className={`text-xs px-3 py-1.5 rounded-full border font-medium transition-all ${
+                        selectedCompany === c.name
+                          ? "bg-primary text-primary-foreground border-primary"
+                          : "border-border/60 text-muted-foreground hover:border-primary/40 hover:text-foreground"
+                      }`}
+                    >
+                      {c.name}
+                    </button>
+                  ))}
+                </div>
+                {selectedCompany &&
+                  (() => {
+                    const active = companies.find(
+                      (c) => c.name === selectedCompany,
+                    );
+                    if (!active) return null;
+                    return (
+                      <div className="p-3 rounded-xl bg-primary/5 border border-primary/20 text-xs space-y-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-semibold text-foreground">
+                            {active.name} · {active.type}
+                          </span>
+                          <span className="text-muted-foreground">
+                            Starts {active.defaultDifficulty} · Bar{" "}
+                            {active.passingBar}%
+                          </span>
+                        </div>
+                        <p className="text-muted-foreground">{active.style}</p>
+                      </div>
+                    );
+                  })()}
+              </div>
+            )}
+
+            <p className="text-xs font-bold text-foreground mb-2.5">
+              🎯 Pick a Domain
+            </p>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 mb-5">
               {INTERVIEW_DOMAINS.map((domain) => (
                 <button
@@ -818,7 +992,7 @@ const page = () => {
                   onMouseLeave={() => setHoveredDomain(null)}
                   onClick={() => {
                     setShowDomainSelector(false);
-                    handleSelectDomain(domain.label);
+                    handleSelectDomain(domain.label, selectedCompany || null);
                   }}
                   className={`flex items-center gap-3 p-3.5 rounded-xl border text-left transition-all duration-150 ${
                     hoveredDomain === domain.label
@@ -854,7 +1028,8 @@ const page = () => {
           </Card>
         </div>
       )}
-    </div>
+      </div>
+    </ProtectedRoute>
   );
 };
 

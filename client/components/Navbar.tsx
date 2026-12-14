@@ -1,43 +1,58 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter, usePathname } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/hooks/useAuth";
+import { hasAnyPermission, hasPermission } from "@/lib/auth";
 import { useEffect, useState } from "react";
 
 export function Navbar() {
-  const router = useRouter();
   const pathname = usePathname();
-
-  // ✅ Single source of truth — no more getToken() / removeToken()
-  const { isLoggedIn, user, logout } = useAuth();
+  const { isLoggedIn, user, logout, canBootstrapAdmin, bootstrapAdmin } =
+    useAuth();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
 
-  // Scroll detection
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 12);
     window.addEventListener("scroll", onScroll, { passive: true });
     return () => window.removeEventListener("scroll", onScroll);
   }, []);
 
-  // Close mobile menu on route change
-  useEffect(() => {
-    setMobileOpen(false);
-  }, [pathname]);
-
   const isActive = (path: string) => pathname === path;
 
-  // User's first initial for avatar
   const initial = user?.name?.charAt(0).toUpperCase() ?? "U";
   const firstName = user?.name?.split(" ")[0] ?? "there";
+  const alertsCount = user?.securityAlertsCount || 0;
 
   const navLinks = isLoggedIn
     ? [
-        { href: "/dashboard", label: "Dashboard", icon: "⚡" },
-        { href: "/practice", label: "Practice", icon: "🎯" },
-        { href: "/history", label: "My Sessions", icon: "📊" },
+        ...(hasAnyPermission(user, ["interview:create", "placement:read_own"])
+          ? [{ href: "/dashboard", label: "Dashboard", icon: "⚡" }]
+          : []),
+        ...(hasAnyPermission(user, [
+          "mentor:feedback_write",
+          "placement:read_all",
+        ])
+          ? [{ href: "/mentor", label: "Mentor Portal", icon: "🎓" }]
+          : []),
+        ...(hasAnyPermission(user, [
+          "admin:users_manage",
+          "admin:activity_read",
+          "admin:settings_manage",
+        ])
+          ? [{ href: "/admin", label: "Admin Console", icon: "🛠️" }]
+          : []),
+        ...(hasPermission(user, "security:manage_own") || true
+          ? [
+              {
+                href: "/security",
+                label: alertsCount > 0 ? `Security (${alertsCount})` : "Security",
+                icon: "🔐",
+              },
+            ]
+          : []),
       ]
     : [
         { href: "/#features", label: "Features", icon: "✨" },
@@ -55,7 +70,6 @@ export function Navbar() {
     >
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex justify-between items-center h-16">
-          {/* ── Logo ── */}
           <Link
             href="/"
             className="flex items-center gap-2.5 group flex-shrink-0"
@@ -78,7 +92,6 @@ export function Navbar() {
             </div>
           </Link>
 
-          {/* ── Desktop Nav Links ── */}
           <div className="hidden md:flex items-center gap-1">
             {navLinks.map((link) => (
               <Link key={link.href} href={link.href}>
@@ -101,11 +114,20 @@ export function Navbar() {
             ))}
           </div>
 
-          {/* ── Desktop Auth Controls ── */}
           <div className="hidden md:flex items-center gap-2">
             {isLoggedIn ? (
               <>
-                {/* User pill — now shows real name initial + first name */}
+                {canBootstrapAdmin && (
+                  <Button
+                    onClick={() => void bootstrapAdmin()}
+                    variant="outline"
+                    size="sm"
+                    className="rounded-full text-xs border-primary/40 text-primary hover:bg-primary/10"
+                  >
+                    Claim First Admin
+                  </Button>
+                )}
+
                 <div className="flex items-center gap-2 bg-muted/50 border border-border/60 rounded-full pl-1.5 pr-3 py-1">
                   <div className="w-6 h-6 rounded-full bg-gradient-to-br from-primary to-accent flex items-center justify-center flex-shrink-0">
                     <span className="text-white text-[10px] font-black">
@@ -113,15 +135,17 @@ export function Navbar() {
                     </span>
                   </div>
                   <span className="text-sm text-muted-foreground font-medium">
-                    Hi,{" "}
                     <span className="text-foreground font-semibold">
                       {firstName}
                     </span>
                   </span>
+                  <span className="text-[10px] uppercase font-bold px-2 py-0.5 rounded-full bg-primary/10 text-primary border border-primary/20">
+                    {user?.role || "student"}
+                  </span>
                 </div>
 
                 <Button
-                  onClick={logout}
+                  onClick={() => void logout()}
                   variant="outline"
                   size="sm"
                   className="rounded-full border-border/60 hover:border-destructive/50 hover:text-destructive hover:bg-destructive/5 transition-colors"
@@ -156,7 +180,6 @@ export function Navbar() {
             )}
           </div>
 
-          {/* ── Mobile Hamburger ── */}
           <button
             onClick={() => setMobileOpen((v) => !v)}
             className="md:hidden relative w-9 h-9 flex flex-col items-center justify-center gap-1.5 rounded-xl hover:bg-muted/50 transition-colors"
@@ -175,16 +198,18 @@ export function Navbar() {
         </div>
       </div>
 
-      {/* ── Mobile Menu Panel ── */}
       <div
         className={`md:hidden overflow-hidden transition-all duration-300 ease-in-out ${
           mobileOpen ? "max-h-screen opacity-100" : "max-h-0 opacity-0"
         }`}
       >
         <div className="bg-background/95 backdrop-blur-xl border-t border-border/50 px-4 py-4 space-y-1">
-          {/* Nav links */}
           {navLinks.map((link) => (
-            <Link key={link.href} href={link.href}>
+            <Link
+              key={link.href}
+              href={link.href}
+              onClick={() => setMobileOpen(false)}
+            >
               <div
                 className={`flex items-center gap-3 px-4 py-3 rounded-xl transition-colors ${
                   isActive(link.href)
@@ -194,19 +219,14 @@ export function Navbar() {
               >
                 <span className="text-lg">{link.icon}</span>
                 <span className="font-medium">{link.label}</span>
-                {isActive(link.href) && (
-                  <span className="ml-auto w-1.5 h-1.5 rounded-full bg-primary" />
-                )}
               </div>
             </Link>
           ))}
 
           <div className="h-px bg-border/50 my-3" />
 
-          {/* Mobile auth actions */}
           {isLoggedIn ? (
             <div className="space-y-2">
-              {/* User info row — real name + email from context */}
               <div className="flex items-center gap-3 px-4 py-2">
                 <div className="w-9 h-9 rounded-full bg-gradient-to-br from-primary to-accent flex items-center justify-center flex-shrink-0">
                   <span className="text-white text-sm font-black">
@@ -215,33 +235,29 @@ export function Navbar() {
                 </div>
                 <div className="min-w-0">
                   <p className="text-sm font-semibold text-foreground truncate">
-                    {user?.name ?? "Welcome back"}
+                    {user?.name ?? "Welcome back"}{" "}
+                    <span className="text-[10px] uppercase text-primary font-bold">
+                      ({user?.role || "student"})
+                    </span>
                   </p>
                   <p className="text-xs text-muted-foreground truncate">
-                    {user?.email ?? "Ready to practice?"}
+                    {user?.email ?? ""}
                   </p>
                 </div>
               </div>
 
-              {/* Quick action links */}
-              <div className="grid grid-cols-2 gap-2 px-1">
-                {[
-                  { href: "/dashboard", label: "Dashboard", icon: "⚡" },
-                  { href: "/history", label: "History", icon: "📊" },
-                ].map((item) => (
-                  <Link key={item.href} href={item.href}>
-                    <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-muted/40 hover:bg-muted/70 transition-colors">
-                      <span className="text-sm">{item.icon}</span>
-                      <span className="text-xs font-medium text-foreground">
-                        {item.label}
-                      </span>
-                    </div>
-                  </Link>
-                ))}
-              </div>
+              {canBootstrapAdmin && (
+                <Button
+                  onClick={() => void bootstrapAdmin()}
+                  variant="outline"
+                  className="w-full rounded-xl border-primary/40 text-primary"
+                >
+                  Claim First Admin
+                </Button>
+              )}
 
               <Button
-                onClick={logout}
+                onClick={() => void logout()}
                 variant="outline"
                 className="w-full rounded-xl border-border/60 hover:border-destructive/50 hover:text-destructive hover:bg-destructive/5"
               >

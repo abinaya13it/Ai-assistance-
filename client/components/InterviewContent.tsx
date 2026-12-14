@@ -1,5 +1,8 @@
 "use client";
-import ChatContainer from "@/components/ChatContainer";
+import ChatContainer, {
+  DifficultyLevel,
+  Message,
+} from "@/components/ChatContainer";
 import { InputBox } from "@/components/InputBox";
 
 import { Button } from "@/components/ui/button";
@@ -8,20 +11,59 @@ import { useAuth } from "@/hooks/useAuth";
 import axiosInstance from "@/lib/axios";
 import { useRouter, useSearchParams } from "next/navigation";
 import React, { useEffect, useState } from "react";
-interface Message {
-  id: string;
-  content: string;
-  isUser: boolean;
-  timestamp: Date;
-}
-interface InterviewSession {
-  id: string;
-  score?: number;
-  feedback?: string;
-  isComplete?: boolean;
+
+interface QuestionStep {
+  questionNumber: number;
+  question: string;
+  answer: string;
+  difficulty: DifficultyLevel;
+  nextDifficulty: DifficultyLevel;
+  action: "increase" | "maintain" | "decrease";
+  score: number;
+  skipped: boolean;
+  repeated: boolean;
+  feedback: string;
 }
 
-const TOTAL_QUESTIONS = 3;
+interface CompanyEvaluation {
+  company: string;
+  companyType: string;
+  passingBar: number;
+  meetsStandard: boolean;
+  standardVerdict: string;
+  companyFeedback: string;
+}
+
+interface FinalReport {
+  summary: string;
+  overallScore: number;
+  startingDifficulty: DifficultyLevel;
+  endingDifficulty: DifficultyLevel;
+  progressionTrend: string;
+  metrics?: {
+    technicalAccuracy: number;
+    communicationClarity: number;
+    problemSolving: number;
+  };
+  strengths?: string[];
+  areasToImprove?: string[];
+  companyEvaluation?: CompanyEvaluation | null;
+  questionBreakdown?: QuestionStep[];
+}
+
+const DEFAULT_TOTAL_QUESTIONS = 5;
+
+const difficultyBadgeClass: Record<DifficultyLevel, string> = {
+  Easy: "bg-green-500/10 text-green-600 dark:text-green-400 border-green-500/20",
+  Medium: "bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-500/20",
+  Hard: "bg-purple-500/10 text-purple-600 dark:text-purple-400 border-purple-500/20",
+};
+
+const actionLabel: Record<QuestionStep["action"], string> = {
+  increase: "↑ Increased",
+  maintain: "→ Maintained",
+  decrease: "↓ Decreased",
+};
 
 const domainEmoji: Record<string, string> = {
   JavaScript: "🟨",
@@ -34,20 +76,28 @@ const domainEmoji: Record<string, string> = {
   "Database Design": "🗄️",
   General: "🎯",
 };
+
 const InterviewContent = () => {
   const router = useRouter();
   const { isLoggedIn, isLoading: authLoading } = useAuth();
   const searchParams = useSearchParams();
   const domain = searchParams.get("domain") || "General";
+  const companyParam = searchParams.get("company") || "";
   const [messages, setMessages] = useState<Message[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [sessionId, setSessionId] = useState<string>("");
+  const [activeCompany, setActiveCompany] = useState<string>(companyParam);
+  const [activeCompanyType, setActiveCompanyType] = useState<string>("");
   const [interviewScore, setInterviewScore] = useState<number | null>(null);
   const [isInterviewComplete, setIsInterviewComplete] = useState(false);
   const [questionsAnswered, setQuestionsAnswered] = useState(0);
+  const [totalQuestions, setTotalQuestions] = useState(DEFAULT_TOTAL_QUESTIONS);
+  const [currentDifficulty, setCurrentDifficulty] =
+    useState<DifficultyLevel>("Medium");
+  const [finalReport, setFinalReport] = useState<FinalReport | null>(null);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [showExitConfirm, setShowExitConfirm] = useState(false);
-  const [sessionStartTime] = useState(Date.now());
+
   useEffect(() => {
     if (!authLoading && !isLoggedIn) {
       router.push("/login");
@@ -63,21 +113,30 @@ const InterviewContent = () => {
     const t = setInterval(() => setElapsedSeconds((s) => s + 1), 1000);
     return () => clearInterval(t);
   }, [isInterviewComplete]);
+
   const startInterview = async () => {
     try {
       setIsLoading(true);
       const { data } = await axiosInstance.post("/api/interviews/start", {
         domain,
+        ...(companyParam ? { company: companyParam } : {}),
       });
       if (data) {
+        const startDiff: DifficultyLevel = data.difficulty || "Medium";
         setSessionId(data.sessionId);
+        setActiveCompany(data.company || companyParam || "");
+        setActiveCompanyType(data.companyType || "");
         setQuestionsAnswered(0);
+        setTotalQuestions(data.totalQuestions || DEFAULT_TOTAL_QUESTIONS);
+        setCurrentDifficulty(startDiff);
+        setFinalReport(null);
         setMessages([
           {
             id: "1",
             content: data.question || "Tell me about yourself",
             isUser: false,
             timestamp: new Date(),
+            difficulty: startDiff,
           },
         ]);
       }
@@ -94,28 +153,59 @@ const InterviewContent = () => {
       setIsLoading(false);
     }
   };
+
   const formatTime = (s: number) =>
     `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
-  const handleSendMessage = async (userMessage: string) => {
-    if (!userMessage.trim() || !sessionId) return;
+
+  const submitToEngine = async (userMessage: string, skipped = false) => {
+    if (!sessionId || (!skipped && !userMessage.trim())) return;
+
     setMessages((prev) => [
       ...prev,
       {
         id: Date.now().toString(),
-        content: userMessage,
+        content: skipped ? "⏭ Skipped question" : userMessage,
         isUser: true,
         timestamp: new Date(),
       },
     ]);
     setIsLoading(true);
+
     try {
       const { data } = await axiosInstance.post(
         "/api/interviews/submit-answer",
-        { sessionId, answer: userMessage, domain, questionsAnswered },
+        {
+          sessionId,
+          answer: skipped ? "" : userMessage,
+          skipped,
+          domain,
+          questionsAnswered,
+        },
       );
+
       if (data) {
         const newCount = questionsAnswered + 1;
+        const nextDiff: DifficultyLevel =
+          data.currentDifficulty || currentDifficulty;
+        const limit = data.totalQuestions || totalQuestions;
+
         setQuestionsAnswered(newCount);
+        setTotalQuestions(limit);
+        setCurrentDifficulty(nextDiff);
+
+        let feedbackBadge = "";
+        if (data.skipped) {
+          feedbackBadge = `Skipped · Next: ${nextDiff}`;
+        } else if (data.repeated) {
+          feedbackBadge = `Repeated Answer · Next: ${nextDiff}`;
+        } else if (data.decision === "increase") {
+          feedbackBadge = `↑ Difficulty → ${nextDiff}`;
+        } else if (data.decision === "decrease") {
+          feedbackBadge = `↓ Difficulty → ${nextDiff}`;
+        } else {
+          feedbackBadge = `→ Maintained (${nextDiff})`;
+        }
+
         setMessages((prev) => [
           ...prev,
           {
@@ -125,10 +215,13 @@ const InterviewContent = () => {
               "Good answer! Your response demonstrates solid understanding",
             isUser: false,
             timestamp: new Date(),
+            badge: feedbackBadge,
           },
         ]);
-        if (data.isComplete || newCount >= TOTAL_QUESTIONS) {
-          setInterviewScore(data.score || 75);
+
+        if (data.isComplete || newCount >= limit) {
+          setInterviewScore(data.score ?? 75);
+          setFinalReport(data.finalReport || null);
           setIsInterviewComplete(true);
         } else if (data.nextQuestion) {
           setTimeout(() => {
@@ -139,6 +232,7 @@ const InterviewContent = () => {
                 content: data.nextQuestion,
                 isUser: false,
                 timestamp: new Date(),
+                difficulty: nextDiff,
               },
             ]);
           }, 500);
@@ -158,9 +252,19 @@ const InterviewContent = () => {
       setIsLoading(false);
     }
   };
+
+  const handleSendMessage = (userMessage: string) => {
+    void submitToEngine(userMessage, false);
+  };
+
+  const handleSkipQuestion = () => {
+    void submitToEngine("", true);
+  };
+
   const handleEndInterview = () => router.push("/dashboard");
   if (authLoading) return null;
   if (!isLoggedIn) return null;
+
   const score = interviewScore ?? 0;
   const scoreLabel =
     score >= 80
@@ -177,8 +281,14 @@ const InterviewContent = () => {
             text: "Keep practicing! Every session makes you stronger 🌟",
             color: "text-orange-600 dark:text-orange-400",
           };
+
+  const breakdownMetrics = finalReport?.metrics || {
+    technicalAccuracy: score,
+    communicationClarity: score,
+    problemSolving: score,
+  };
+
   return (
-    
     <div className="min-h-screen bg-background flex flex-col">
       {/* Sticky Header */}
       <div className="border-b border-border bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60 sticky top-16 z-30">
@@ -190,19 +300,34 @@ const InterviewContent = () => {
                 {domainEmoji[domain] || "🎯"}
               </div>
               <div className="min-w-0">
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 flex-wrap">
                   <h1 className="text-base font-bold text-foreground truncate">
                     {domain} Interview
                   </h1>
-                  {!isInterviewComplete && (
-                    <span className="flex items-center gap-1 text-xs bg-green-500/10 text-green-600 dark:text-green-400 border border-green-500/20 px-2 py-0.5 rounded-full font-medium flex-shrink-0">
-                      <span className="w-1.5 h-1.5 rounded-full bg-green-500 animate-pulse" />
-                      Live
+                  {activeCompany && (
+                    <span className="text-xs bg-primary/10 text-primary border border-primary/20 px-2 py-0.5 rounded-full font-semibold flex-shrink-0">
+                      🏢 {activeCompany}
+                      {activeCompanyType ? ` · ${activeCompanyType}` : ""}
                     </span>
+                  )}
+                  {!isInterviewComplete && (
+                    <>
+                      <span className="flex items-center gap-1 text-xs bg-green-500/10 text-green-600 dark:text-green-400 border border-green-500/20 px-2 py-0.5 rounded-full font-medium flex-shrink-0">
+                        <span className="w-1.5 h-1.5 rounded-full bg-green-500 animate-pulse" />
+                        Live
+                      </span>
+                      <span
+                        className={`text-xs border px-2 py-0.5 rounded-full font-semibold flex-shrink-0 ${difficultyBadgeClass[currentDifficulty]}`}
+                      >
+                        {currentDifficulty}
+                      </span>
+                    </>
                   )}
                 </div>
                 <p className="text-xs text-muted-foreground">
-                  AI Mock Interview Session
+                  {activeCompany
+                    ? `${activeCompany} Simulation · Adaptive AI Mock Interview`
+                    : "Adaptive AI Mock Interview"}
                 </p>
               </div>
             </div>
@@ -212,11 +337,11 @@ const InterviewContent = () => {
               <div className="hidden sm:flex flex-col items-center gap-1.5">
                 <ProgressDots
                   current={questionsAnswered}
-                  total={TOTAL_QUESTIONS}
+                  total={totalQuestions}
                 />
                 <p className="text-xs text-muted-foreground">
-                  Question {Math.min(questionsAnswered + 1, TOTAL_QUESTIONS)} of{" "}
-                  {TOTAL_QUESTIONS}
+                  Question {Math.min(questionsAnswered + 1, totalQuestions)} of{" "}
+                  {totalQuestions}
                 </p>
               </div>
             )}
@@ -247,8 +372,8 @@ const InterviewContent = () => {
             <div className="sm:hidden mt-3">
               <div className="flex items-center justify-between text-xs text-muted-foreground mb-1.5">
                 <span>
-                  Q{Math.min(questionsAnswered + 1, TOTAL_QUESTIONS)} of{" "}
-                  {TOTAL_QUESTIONS}
+                  Q{Math.min(questionsAnswered + 1, totalQuestions)} of{" "}
+                  {totalQuestions} · {currentDifficulty}
                 </span>
                 <span className="font-mono">{formatTime(elapsedSeconds)}</span>
               </div>
@@ -256,7 +381,7 @@ const InterviewContent = () => {
                 <div
                   className="h-full bg-gradient-to-r from-primary to-accent rounded-full transition-all duration-700"
                   style={{
-                    width: `${(questionsAnswered / TOTAL_QUESTIONS) * 100}%`,
+                    width: `${(questionsAnswered / totalQuestions) * 100}%`,
                   }}
                 />
               </div>
@@ -264,18 +389,21 @@ const InterviewContent = () => {
           )}
         </div>
       </div>
+
       <div className="flex-1 max-w-4xl w-full mx-auto flex flex-col">
         {isInterviewComplete ? (
           <div className="flex-1 flex items-center justify-center p-4 md:p-8">
-            <div className="w-full max-w-lg space-y-5">
+            <div className="w-full max-w-2xl space-y-5">
               {/* Score card */}
               <Card className="p-8 border border-border/60 text-center">
                 <div className="text-3xl mb-3">🎉</div>
                 <h2 className="text-2xl font-black text-foreground mb-1">
                   Interview Complete!
                 </h2>
-                <p className="text-sm text-muted-foreground mb-8">
-                  Here's how you performed
+                <p className="text-sm text-muted-foreground mb-6">
+                  {finalReport?.progressionTrend
+                    ? `${finalReport.progressionTrend} (${finalReport.startingDifficulty} → ${finalReport.endingDifficulty})`
+                    : "Here's how you performed"}
                 </p>
 
                 <ScoreRing score={score} />
@@ -283,6 +411,12 @@ const InterviewContent = () => {
                 <p className={`text-sm font-semibold mt-6 ${scoreLabel.color}`}>
                   {scoreLabel.text}
                 </p>
+
+                {finalReport?.summary && (
+                  <p className="text-xs text-muted-foreground mt-3 leading-relaxed max-w-lg mx-auto">
+                    {finalReport.summary}
+                  </p>
+                )}
               </Card>
 
               {/* Stats row */}
@@ -315,6 +449,48 @@ const InterviewContent = () => {
                 ))}
               </div>
 
+              {finalReport?.companyEvaluation && (
+                <Card
+                  className={`p-5 border ${
+                    finalReport.companyEvaluation.meetsStandard
+                      ? "border-green-500/30 bg-green-500/5"
+                      : "border-orange-500/30 bg-orange-500/5"
+                  }`}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                    <div className="flex items-center gap-2">
+                      <span className="text-base">🏢</span>
+                      <div>
+                        <p className="text-sm font-bold text-foreground">
+                          {finalReport.companyEvaluation.company} Hiring Standard
+                        </p>
+                        <p className="text-[11px] text-muted-foreground">
+                          {finalReport.companyEvaluation.companyType} · Passing Bar:{" "}
+                          {finalReport.companyEvaluation.passingBar}%
+                        </p>
+                      </div>
+                    </div>
+                    <span
+                      className={`text-xs font-bold px-2.5 py-1 rounded-full border ${
+                        finalReport.companyEvaluation.meetsStandard
+                          ? "bg-green-500/10 text-green-600 dark:text-green-400 border-green-500/30"
+                          : "bg-orange-500/10 text-orange-600 dark:text-orange-400 border-orange-500/30"
+                      }`}
+                    >
+                      {finalReport.companyEvaluation.meetsStandard
+                        ? "✅ Meets Standard"
+                        : "⚠️ Below Passing Bar"}
+                    </span>
+                  </div>
+                  <p className="text-xs font-semibold text-foreground mb-1">
+                    {finalReport.companyEvaluation.standardVerdict}
+                  </p>
+                  <p className="text-xs text-muted-foreground leading-relaxed">
+                    {finalReport.companyEvaluation.companyFeedback}
+                  </p>
+                </Card>
+              )}
+
               {/* Score breakdown */}
               <Card className="p-6 border border-border/50">
                 <p className="text-sm font-semibold text-foreground mb-4">
@@ -323,15 +499,15 @@ const InterviewContent = () => {
                 {[
                   {
                     label: "Technical Accuracy",
-                    pct: Math.min(score + 5, 100),
+                    pct: breakdownMetrics.technicalAccuracy,
                   },
                   {
                     label: "Communication Clarity",
-                    pct: Math.max(score - 8, 0),
+                    pct: breakdownMetrics.communicationClarity,
                   },
                   {
                     label: "Problem-Solving Approach",
-                    pct: Math.min(score + 2, 100),
+                    pct: breakdownMetrics.problemSolving,
                   },
                 ].map((bar, i) => (
                   <div key={i} className="mb-3 last:mb-0">
@@ -351,6 +527,104 @@ const InterviewContent = () => {
                 ))}
               </Card>
 
+              {/* Question-by-Question Adaptive Progression */}
+              {finalReport?.questionBreakdown &&
+                finalReport.questionBreakdown.length > 0 && (
+                  <Card className="p-6 border border-border/50 space-y-3">
+                    <p className="text-sm font-semibold text-foreground">
+                      Adaptive Difficulty Progression
+                    </p>
+                    <div className="space-y-3">
+                      {finalReport.questionBreakdown.map((step) => (
+                        <div
+                          key={step.questionNumber}
+                          className="p-3.5 rounded-xl border border-border/60 bg-muted/20 space-y-1.5"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <span className="text-xs font-bold text-foreground">
+                                Q{step.questionNumber}
+                              </span>
+                              <span
+                                className={`text-[11px] font-semibold px-2 py-0.5 rounded-full border ${difficultyBadgeClass[step.difficulty]}`}
+                              >
+                                {step.difficulty}
+                              </span>
+                              <span className="text-[11px] text-muted-foreground">
+                                {actionLabel[step.action]}
+                              </span>
+                              {step.skipped && (
+                                <span className="text-[11px] px-2 py-0.5 rounded-full bg-orange-500/10 text-orange-600 dark:text-orange-400 border border-orange-500/20 font-medium">
+                                  Skipped
+                                </span>
+                              )}
+                              {step.repeated && (
+                                <span className="text-[11px] px-2 py-0.5 rounded-full bg-red-500/10 text-red-600 dark:text-red-400 border border-red-500/20 font-medium">
+                                  Repeated
+                                </span>
+                              )}
+                            </div>
+                            <span className="text-xs font-bold text-foreground">
+                              {step.score}/100
+                            </span>
+                          </div>
+                          <p className="text-xs font-medium text-foreground">
+                            {step.question}
+                          </p>
+                          <p className="text-xs text-muted-foreground">
+                            {step.feedback}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                  </Card>
+                )}
+
+              {/* Strengths & Improvements */}
+              {((finalReport?.strengths && finalReport.strengths.length > 0) ||
+                (finalReport?.areasToImprove &&
+                  finalReport.areasToImprove.length > 0)) && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {finalReport?.strengths && finalReport.strengths.length > 0 && (
+                    <Card className="p-5 border border-green-500/20 bg-green-500/5">
+                      <p className="text-xs font-bold text-green-600 dark:text-green-400 mb-2">
+                        ✅ Strengths
+                      </p>
+                      <ul className="space-y-1.5">
+                        {finalReport.strengths.map((s, idx) => (
+                          <li
+                            key={idx}
+                            className="text-xs text-muted-foreground flex items-start gap-1.5"
+                          >
+                            <span className="text-green-500">•</span>
+                            <span>{s}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </Card>
+                  )}
+                  {finalReport?.areasToImprove &&
+                    finalReport.areasToImprove.length > 0 && (
+                      <Card className="p-5 border border-orange-500/20 bg-orange-500/5">
+                        <p className="text-xs font-bold text-orange-600 dark:text-orange-400 mb-2">
+                          🎯 Areas to Improve
+                        </p>
+                        <ul className="space-y-1.5">
+                          {finalReport.areasToImprove.map((a, idx) => (
+                            <li
+                              key={idx}
+                              className="text-xs text-muted-foreground flex items-start gap-1.5"
+                            >
+                              <span className="text-orange-500">•</span>
+                              <span>{a}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      </Card>
+                    )}
+                </div>
+              )}
+
               {/* Actions */}
               <div className="grid grid-cols-2 gap-3">
                 <Button
@@ -358,7 +632,9 @@ const InterviewContent = () => {
                   onClick={() => {
                     setIsInterviewComplete(false);
                     setInterviewScore(null);
+                    setFinalReport(null);
                     setQuestionsAnswered(0);
+                    setCurrentDifficulty("Medium");
                     setMessages([]);
                     setElapsedSeconds(0);
                     startInterview();
@@ -383,18 +659,53 @@ const InterviewContent = () => {
               {/* Tip bar */}
               <div className="max-w-4xl mx-auto px-4 pt-2">
                 <p className="text-xs text-muted-foreground text-center">
-                  💡 Tip: Be specific and use examples from your experience for
-                  stronger answers
+                  💡 Tip: Difficulty adapts after each answer — or click Skip if
+                  you are unsure
                 </p>
               </div>
-              <InputBox onSend={handleSendMessage} disabled={isLoading} />
+              <InputBox
+                onSend={handleSendMessage}
+                onSkip={handleSkipQuestion}
+                disabled={isLoading}
+              />
             </div>
           </>
         )}
       </div>
+
+      {showExitConfirm && (
+        <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-4">
+          <Card className="w-full max-w-sm p-6 border border-border space-y-4">
+            <h3 className="text-base font-bold text-foreground">
+              Exit Interview?
+            </h3>
+            <p className="text-xs text-muted-foreground">
+              Your current session progress won't be included in your completed
+              reports.
+            </p>
+            <div className="flex justify-end gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setShowExitConfirm(false)}
+              >
+                Continue
+              </Button>
+              <Button
+                variant="destructive"
+                size="sm"
+                onClick={handleEndInterview}
+              >
+                Exit
+              </Button>
+            </div>
+          </Card>
+        </div>
+      )}
     </div>
   );
 };
+
 function ScoreRing({ score }: { score: number }) {
   const radius = 54;
   const circumference = 2 * Math.PI * radius;

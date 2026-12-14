@@ -1,5 +1,6 @@
 const Groq = require("groq-sdk");
 const pdfjslib=require("pdfjs-dist/legacy/build/pdf.js");
+const PlacementProfile = require("../models/PlacementProfile.js");
 
 const groq = new Groq({
   apiKey: process.env.GROQ_API_KEY,
@@ -95,6 +96,24 @@ Rules:
         const validDomains=DOMAINS
         if(analysis && analysis.recommendedDomains){
             analysis.recommendedDomains=analysis.recommendedDomains.filter(d=> validDomains.includes(d.label));
+        }
+        if (req.userId && analysis) {
+            try {
+                await PlacementProfile.findOneAndUpdate(
+                    { userId: req.userId },
+                    {
+                        $set: {
+                            resumeAnalysis: { ...analysis, analyzedAt: new Date() },
+                            ...(analysis.recommendedDomains?.[0]?.label
+                                ? { targetDomain: analysis.recommendedDomains[0].label }
+                                : {}),
+                        },
+                    },
+                    { upsert: true, new: true },
+                );
+            } catch (profileErr) {
+                console.error("Failed to save resume to PlacementProfile:", profileErr.message);
+            }
         }
         res.json({ analysis });
     } catch (error) {
