@@ -9,6 +9,8 @@ const PERMISSIONS = {
   MENTOR_FEEDBACK_READ: "mentor:feedback_read",
   MENTOR_FEEDBACK_WRITE: "mentor:feedback_write",
   SECURITY_MANAGE_OWN: "security:manage_own",
+  ARENA_PLAY: "arena:play",
+  ARENA_MANAGE: "arena:manage",
   ADMIN_USERS_MANAGE: "admin:users_manage",
   ADMIN_ACTIVITY_READ: "admin:activity_read",
   ADMIN_SETTINGS_MANAGE: "admin:settings_manage",
@@ -26,6 +28,7 @@ const DEFAULT_ROLE_PERMISSIONS = {
     PERMISSIONS.RESUME_ANALYZE,
     PERMISSIONS.MENTOR_FEEDBACK_READ,
     PERMISSIONS.SECURITY_MANAGE_OWN,
+    PERMISSIONS.ARENA_PLAY,
   ],
   mentor: [
     PERMISSIONS.INTERVIEW_READ_ALL,

@@ -10,12 +10,27 @@ const COMMON_WEAK_PASSWORDS = new Set([
   "welcome1",
 ]);
 
+function assertSecurityEnv() {
+  const missing = [];
+  if (!process.env.JWT_SECRET || !String(process.env.JWT_SECRET).trim()) {
+    missing.push("JWT_SECRET");
+  }
+  if (!process.env.ENCRYPTION_KEY || !String(process.env.ENCRYPTION_KEY).trim()) {
+    missing.push("ENCRYPTION_KEY");
+  }
+  if (missing.length > 0) {
+    throw new Error(
+      `Missing required security environment variable(s): ${missing.join(", ")}`,
+    );
+  }
+}
+
 function getEncryptionKey() {
-  const secret =
-    process.env.ENCRYPTION_KEY ||
-    process.env.JWT_SECRET ||
-    "ai-assistant-fallback-encryption-key";
-  return crypto.createHash("sha256").update(String(secret)).digest();
+  assertSecurityEnv();
+  return crypto
+    .createHash("sha256")
+    .update(String(process.env.ENCRYPTION_KEY))
+    .digest();
 }
 
 function encryptText(plainText) {
@@ -137,6 +152,7 @@ function parseDeviceInfo(req) {
 }
 
 module.exports = {
+  assertSecurityEnv,
   encryptText,
   decryptText,
   generateSecureToken,

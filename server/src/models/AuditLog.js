@@ -11,7 +11,7 @@ const AuditLogSchema = new mongoose.Schema(
     actorRole: { type: String, default: "" },
     category: {
       type: String,
-      enum: ["AUTH", "SECURITY", "RBAC_DENIED", "INTERVIEW", "MENTOR", "ADMIN"],
+      enum: ["AUTH", "SECURITY", "RBAC_DENIED", "INTERVIEW", "MENTOR", "ADMIN", "ARENA"],
       required: true,
     },
     action: { type: String, required: true },

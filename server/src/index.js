@@ -1,5 +1,8 @@
 require("dotenv").config();
 
+const { assertSecurityEnv } = require("./utils/security.js");
+assertSecurityEnv();
+
 const express = require("express");
 const mongoose = require("mongoose");
 const cors = require("cors");
