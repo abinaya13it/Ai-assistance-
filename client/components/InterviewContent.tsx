@@ -10,7 +10,7 @@ import { Card } from "@/components/ui/card";
 import { useAuth } from "@/hooks/useAuth";
 import axiosInstance from "@/lib/axios";
 import { useRouter, useSearchParams } from "next/navigation";
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 
 interface QuestionStep {
   questionNumber: number;
@@ -51,8 +51,6 @@ interface FinalReport {
   questionBreakdown?: QuestionStep[];
 }
 
-const DEFAULT_TOTAL_QUESTIONS = 5;
-
 const difficultyBadgeClass: Record<DifficultyLevel, string> = {
   Easy: "bg-green-500/10 text-green-600 dark:text-green-400 border-green-500/20",
   Medium: "bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-500/20",
@@ -83,6 +81,9 @@ const InterviewContent = () => {
   const searchParams = useSearchParams();
   const domain = searchParams.get("domain") || "General";
   const companyParam = searchParams.get("company") || "";
+  const questionsParam = Number(searchParams.get("questions"));
+  const requestedQuestions =
+    questionsParam === 8 || questionsParam === 10 ? questionsParam : 5;
   const [messages, setMessages] = useState<Message[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [sessionId, setSessionId] = useState<string>("");
@@ -91,34 +92,19 @@ const InterviewContent = () => {
   const [interviewScore, setInterviewScore] = useState<number | null>(null);
   const [isInterviewComplete, setIsInterviewComplete] = useState(false);
   const [questionsAnswered, setQuestionsAnswered] = useState(0);
-  const [totalQuestions, setTotalQuestions] = useState(DEFAULT_TOTAL_QUESTIONS);
+  const [totalQuestions, setTotalQuestions] = useState(requestedQuestions);
   const [currentDifficulty, setCurrentDifficulty] =
     useState<DifficultyLevel>("Medium");
   const [finalReport, setFinalReport] = useState<FinalReport | null>(null);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [showExitConfirm, setShowExitConfirm] = useState(false);
 
-  useEffect(() => {
-    if (!authLoading && !isLoggedIn) {
-      router.push("/login");
-    }
-  }, [isLoggedIn, authLoading, router]);
-
-  useEffect(() => {
-    if (isLoggedIn) startInterview();
-  }, [isLoggedIn]);
-
-  useEffect(() => {
-    if (isInterviewComplete) return;
-    const t = setInterval(() => setElapsedSeconds((s) => s + 1), 1000);
-    return () => clearInterval(t);
-  }, [isInterviewComplete]);
-
-  const startInterview = async () => {
+  const startInterview = useCallback(async () => {
     try {
       setIsLoading(true);
       const { data } = await axiosInstance.post("/api/interviews/start", {
         domain,
+        totalQuestions: requestedQuestions,
         ...(companyParam ? { company: companyParam } : {}),
       });
       if (data) {
@@ -127,7 +113,7 @@ const InterviewContent = () => {
         setActiveCompany(data.company || companyParam || "");
         setActiveCompanyType(data.companyType || "");
         setQuestionsAnswered(0);
-        setTotalQuestions(data.totalQuestions || DEFAULT_TOTAL_QUESTIONS);
+        setTotalQuestions(data.totalQuestions || requestedQuestions);
         setCurrentDifficulty(startDiff);
         setFinalReport(null);
         setMessages([
@@ -140,11 +126,11 @@ const InterviewContent = () => {
           },
         ]);
       }
-    } catch (error) {
+    } catch {
       setMessages([
         {
           id: "1",
-          content: "Connection error.Please check your network",
+          content: "Connection error. Please check your network",
           isUser: false,
           timestamp: new Date(),
         },
@@ -152,7 +138,64 @@ const InterviewContent = () => {
     } finally {
       setIsLoading(false);
     }
-  };
+  }, [companyParam, domain, requestedQuestions]);
+
+  useEffect(() => {
+    if (!authLoading && !isLoggedIn) {
+      router.push("/login");
+    }
+  }, [isLoggedIn, authLoading, router]);
+
+  useEffect(() => {
+    if (!isLoggedIn) return;
+    let active = true;
+    axiosInstance
+      .post("/api/interviews/start", {
+        domain,
+        totalQuestions: requestedQuestions,
+        ...(companyParam ? { company: companyParam } : {}),
+      })
+      .then(({ data }) => {
+        if (!active || !data) return;
+        const startDiff: DifficultyLevel = data.difficulty || "Medium";
+        setSessionId(data.sessionId);
+        setActiveCompany(data.company || companyParam || "");
+        setActiveCompanyType(data.companyType || "");
+        setQuestionsAnswered(0);
+        setTotalQuestions(data.totalQuestions || requestedQuestions);
+        setCurrentDifficulty(startDiff);
+        setFinalReport(null);
+        setMessages([
+          {
+            id: "1",
+            content: data.question || "Tell me about yourself",
+            isUser: false,
+            timestamp: new Date(),
+            difficulty: startDiff,
+          },
+        ]);
+      })
+      .catch(() => {
+        if (!active) return;
+        setMessages([
+          {
+            id: "1",
+            content: "Connection error. Please check your network",
+            isUser: false,
+            timestamp: new Date(),
+          },
+        ]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [isLoggedIn, domain, requestedQuestions, companyParam]);
+
+  useEffect(() => {
+    if (isInterviewComplete) return;
+    const t = setInterval(() => setElapsedSeconds((s) => s + 1), 1000);
+    return () => clearInterval(t);
+  }, [isInterviewComplete]);
 
   const formatTime = (s: number) =>
     `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
@@ -238,7 +281,7 @@ const InterviewContent = () => {
           }, 500);
         }
       }
-    } catch (error) {
+    } catch {
       setMessages((prev) => [
         ...prev,
         {
@@ -289,9 +332,15 @@ const InterviewContent = () => {
   };
 
   return (
-    <div className="min-h-screen bg-background flex flex-col">
+    <div
+      className={`bg-background flex flex-col ${
+        isInterviewComplete
+          ? "min-h-[calc(100dvh-4rem)]"
+          : "h-[calc(100dvh-4rem)] overflow-hidden"
+      }`}
+    >
       {/* Sticky Header */}
-      <div className="border-b border-border bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60 sticky top-16 z-30">
+      <div className="border-b border-border bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60 sticky top-0 z-30 shrink-0">
         <div className="max-w-4xl mx-auto px-4 sm:px-6 py-3">
           <div className="flex items-center justify-between gap-4">
             {/* Left: Domain info */}
@@ -390,7 +439,7 @@ const InterviewContent = () => {
         </div>
       </div>
 
-      <div className="flex-1 max-w-4xl w-full mx-auto flex flex-col">
+      <div className="flex-1 min-h-0 max-w-4xl w-full mx-auto flex flex-col">
         {isInterviewComplete ? (
           <div className="flex-1 flex items-center justify-center p-4 md:p-8">
             <div className="w-full max-w-2xl space-y-5">
@@ -680,7 +729,7 @@ const InterviewContent = () => {
               Exit Interview?
             </h3>
             <p className="text-xs text-muted-foreground">
-              Your current session progress won't be included in your completed
+              Your current session progress won&apos;t be included in your completed
               reports.
             </p>
             <div className="flex justify-end gap-2">

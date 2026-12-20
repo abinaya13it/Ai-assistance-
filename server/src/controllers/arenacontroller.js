@@ -296,6 +296,13 @@ const getMyArenaStats = async (req, res) => {
       stats = await UserArenaStats.create({ userId: req.userId });
     }
 
+    const attempts = await ChallengeAttempt.find({ userId: req.userId }).select("score");
+    const scores = (attempts || []).map((a) => Number(a.score) || 0);
+    const averageScore = scores.length
+      ? Math.round(scores.reduce((sum, s) => sum + s, 0) / scores.length)
+      : 0;
+    const bestScore = scores.length ? Math.max(...scores) : 0;
+
     const effectiveStreak = getEffectiveStreak(stats);
     res.json({
       stats: {
@@ -306,6 +313,9 @@ const getMyArenaStats = async (req, res) => {
         currentStreak: effectiveStreak,
         longestStreak: stats.longestStreak,
         challengesCompleted: stats.challengesCompleted,
+        totalAttempts: scores.length,
+        averageScore,
+        bestScore,
         perfectScores: stats.perfectScores,
         categoryCompletions: stats.categoryCompletions,
         badges: stats.badges,

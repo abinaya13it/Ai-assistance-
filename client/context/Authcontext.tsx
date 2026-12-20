@@ -12,10 +12,7 @@ import axiosInstance from "@/lib/axios";
 import {
   clearAuth,
   getDefaultRouteForUser,
-  getStoredUser,
-  getToken,
   setStoredUser,
-  setToken,
   StoredUser,
 } from "@/lib/auth";
 
@@ -29,10 +26,10 @@ export interface RegisterResult {
 
 interface AuthContextValue {
   user: StoredUser | null;
-  token: string | null;
   isLoading: boolean;
   isLoggedIn: boolean;
   canBootstrapAdmin: boolean;
+  requiresBootstrapToken: boolean;
   login: (email: string, password: string) => Promise<void>;
   register: (
     name: string,
@@ -41,7 +38,7 @@ interface AuthContextValue {
   ) => Promise<RegisterResult>;
   logout: () => Promise<void>;
   refreshUser: () => Promise<void>;
-  bootstrapAdmin: () => Promise<void>;
+  bootstrapAdmin: (bootstrapToken?: string) => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -50,9 +47,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const router = useRouter();
 
   const [user, setUser] = useState<StoredUser | null>(null);
-  const [token, setTokenState] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [canBootstrapAdmin, setCanBootstrapAdmin] = useState(false);
+  const [requiresBootstrapToken, setRequiresBootstrapToken] = useState(false);
 
   const syncMe = useCallback(async () => {
     try {
@@ -62,26 +59,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setUser(data.user);
       }
       setCanBootstrapAdmin(Boolean(data?.canBootstrapAdmin));
+      setRequiresBootstrapToken(Boolean(data?.requiresBootstrapToken));
     } catch {
       clearAuth();
-      setTokenState(null);
       setUser(null);
       setCanBootstrapAdmin(false);
+      setRequiresBootstrapToken(false);
     }
   }, []);
 
   useEffect(() => {
     let active = true;
     const hydrate = async () => {
-      const storedToken = getToken();
-      const storedUser = getStoredUser();
-
-      if (storedToken && storedUser) {
-        if (!active) return;
-        setTokenState(storedToken);
-        setUser(storedUser);
-        await syncMe();
-      }
+      await syncMe();
       if (active) setIsLoading(false);
     };
     void hydrate();
@@ -99,9 +89,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           password,
         });
 
-        setToken(data.token);
         setStoredUser(data.user);
-        setTokenState(data.token);
         setUser(data.user);
 
         await syncMe();
@@ -137,11 +125,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           };
         }
 
-        setToken(data.token);
-        setStoredUser(data.user);
-        setTokenState(data.token);
-        setUser(data.user);
-        router.push(getDefaultRouteForUser(data.user));
+        if (data.user) {
+          setStoredUser(data.user);
+          setUser(data.user);
+          router.push(getDefaultRouteForUser(data.user));
+        }
 
         return { requiresVerification: false };
       } finally {
@@ -153,14 +141,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const logout = useCallback(async () => {
     try {
-      if (getToken()) {
-        await axiosInstance.post("/api/auth/logout");
-      }
+      await axiosInstance.post("/api/auth/logout");
     } catch {
       // ignore errors on logout cleanup
     } finally {
       clearAuth();
-      setTokenState(null);
       setUser(null);
       setCanBootstrapAdmin(false);
       router.push("/");
@@ -171,23 +156,28 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     await syncMe();
   }, [syncMe]);
 
-  const bootstrapAdmin = useCallback(async () => {
-    const { data } = await axiosInstance.post("/api/auth/bootstrap-admin");
-    if (data?.user) {
-      setStoredUser(data.user);
-      setUser(data.user);
-      setCanBootstrapAdmin(false);
-      router.push("/admin");
-    }
-  }, [router]);
+  const bootstrapAdmin = useCallback(
+    async (bootstrapToken?: string) => {
+      const { data } = await axiosInstance.post("/api/auth/bootstrap-admin", {
+        ...(bootstrapToken ? { bootstrapToken } : {}),
+      });
+      if (data?.user) {
+        setStoredUser(data.user);
+        setUser(data.user);
+        setCanBootstrapAdmin(false);
+        router.push("/admin");
+      }
+    },
+    [router],
+  );
 
   const value = useMemo<AuthContextValue>(
     () => ({
       user,
-      token,
       isLoading,
-      isLoggedIn: !!token && !!user,
+      isLoggedIn: !!user,
       canBootstrapAdmin,
+      requiresBootstrapToken,
       login,
       register,
       logout,
@@ -196,9 +186,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }),
     [
       user,
-      token,
       isLoading,
       canBootstrapAdmin,
+      requiresBootstrapToken,
       login,
       register,
       logout,

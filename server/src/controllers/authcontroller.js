@@ -1,10 +1,13 @@
+const crypto = require("crypto");
 const jwt = require("jsonwebtoken");
 const bcrypt = require("bcryptjs");
 const User = require("../models/User.js");
 const Session = require("../models/Session.js");
-const { getSystemSettings } = require("../models/SystemSettings.js");
+const AuthToken = require("../models/AuthToken.js");
+const { SystemSettings, getSystemSettings } = require("../models/SystemSettings.js");
 const { recordAuditLog } = require("../models/AuditLog.js");
 const { resolveUserPermissions } = require("../config/rbac.js");
+const { computePasswordPolicyStatus } = require("../middleware/auth.js");
 const {
   encryptText,
   generateSecureToken,
@@ -12,8 +15,41 @@ const {
   validatePasswordStrength,
   parseDeviceInfo,
 } = require("../utils/security.js");
+const {
+  sendVerificationEmail,
+  sendPasswordResetEmail,
+  sendSecurityAlertEmail,
+} = require("../utils/mailer.js");
 
 const SESSION_DURATION_MS = 7 * 24 * 60 * 60 * 1000;
+const DUMMY_BCRYPT_HASH =
+  "$2a$12$C6UzMDM.H6dfI/f/IKcEeO7G7G7G7G7G7G7G7G7G7G7G7G7G7G7G7";
+
+function canReturnDevTokens() {
+  return (
+    process.env.NODE_ENV === "development" &&
+    process.env.DEV_RETURN_TOKENS === "true"
+  );
+}
+
+function setAuthCookie(res, token) {
+  res.cookie("auth_token", token, {
+    httpOnly: true,
+    sameSite: process.env.NODE_ENV === "production" ? "none" : "lax",
+    secure: process.env.NODE_ENV === "production",
+    maxAge: SESSION_DURATION_MS,
+    path: "/",
+  });
+}
+
+function clearAuthCookie(res) {
+  res.clearCookie("auth_token", {
+    httpOnly: true,
+    sameSite: process.env.NODE_ENV === "production" ? "none" : "lax",
+    secure: process.env.NODE_ENV === "production",
+    path: "/",
+  });
+}
 
 function signSessionToken(user, sessionId) {
   return jwt.sign(
@@ -25,27 +61,6 @@ function signSessionToken(user, sessionId) {
     process.env.JWT_SECRET,
     { expiresIn: "7d" },
   );
-}
-
-function getPasswordPolicyStatus(user, settings) {
-  const maxAgeDays = settings?.security?.passwordMaxAgeDays || 90;
-  const changedAt = user.passwordChangedAt
-    ? new Date(user.passwordChangedAt)
-    : new Date(user.createdAt || Date.now());
-  const ageDays = Math.floor(
-    (Date.now() - changedAt.getTime()) / (24 * 60 * 60 * 1000),
-  );
-  const daysUntilExpiry = Math.max(0, maxAgeDays - ageDays);
-  const isExpired = ageDays >= maxAgeDays;
-
-  return {
-    passwordChangedAt: changedAt.toISOString(),
-    passwordAgeDays: ageDays,
-    passwordMaxAgeDays: maxAgeDays,
-    daysUntilExpiry,
-    isExpired,
-    mustChangePassword: Boolean(user.mustChangePassword || isExpired),
-  };
 }
 
 function sanitizeUser(user, permissions, settings) {
@@ -64,7 +79,7 @@ function sanitizeUser(user, permissions, settings) {
     lastLoginAt: user.lastLoginAt,
     lastLoginDevice: user.lastLoginDevice,
     securityAlertsCount: unacknowledgedAlerts,
-    passwordPolicyStatus: getPasswordPolicyStatus(user, settings),
+    passwordPolicyStatus: computePasswordPolicyStatus(user, settings),
   };
 }
 
@@ -102,15 +117,21 @@ const register = async (req, res) => {
 
     const normalizedEmail = String(email).trim().toLowerCase();
     const exists = await User.findOne({ email: normalizedEmail });
-    if (exists) {
-      return res.status(409).json({ message: "Email already in use" });
-    }
-
     const settings = await getSystemSettings();
     const requireVerification = settings.security?.requireEmailVerification !== false;
 
-    const rawVerificationToken = generateSecureToken(24);
-    const verificationTokenHash = hashToken(rawVerificationToken);
+    const genericSuccessMessage = requireVerification
+      ? "If your email is eligible, a verification link has been sent to your inbox."
+      : "Registration processed. You may now sign in.";
+
+    if (exists) {
+      // Do not reveal account existence
+      await bcrypt.compare(password, DUMMY_BCRYPT_HASH);
+      return res.status(201).json({
+        message: genericSuccessMessage,
+        requiresVerification: requireVerification,
+      });
+    }
 
     const user = await User.create({
       name: String(name).trim(),
@@ -118,10 +139,6 @@ const register = async (req, res) => {
       password,
       role: "student",
       isEmailVerified: !requireVerification,
-      emailVerificationTokenHash: requireVerification ? verificationTokenHash : null,
-      emailVerificationExpires: requireVerification
-        ? new Date(Date.now() + 24 * 60 * 60 * 1000)
-        : null,
       knownDeviceFingerprints: [device.deviceFingerprint],
     });
 
@@ -138,16 +155,27 @@ const register = async (req, res) => {
     });
 
     if (requireVerification) {
+      const rawVerificationToken = generateSecureToken(24);
+      await AuthToken.deleteMany({ userId: user._id, type: "verify_email" });
+      await AuthToken.create({
+        userId: user._id,
+        type: "verify_email",
+        tokenHash: hashToken(rawVerificationToken),
+        expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
+      });
+
       const clientOrigin = process.env.CLIENT_URL || "http://localhost:3000";
+      const verificationUrl = `${clientOrigin}/verify-email?token=${rawVerificationToken}`;
+      await sendVerificationEmail(user.email, verificationUrl);
+
       const responsePayload = {
-        message:
-          "Registration successful. Please verify your email before signing in.",
+        message: genericSuccessMessage,
         requiresVerification: true,
         email: user.email,
       };
-      if (process.env.NODE_ENV !== "production") {
+      if (canReturnDevTokens()) {
         responsePayload.verificationToken = rawVerificationToken;
-        responsePayload.verificationUrl = `${clientOrigin}/verify-email?token=${rawVerificationToken}`;
+        responsePayload.verificationUrl = verificationUrl;
       }
       return res.status(201).json(responsePayload);
     }
@@ -167,15 +195,15 @@ const register = async (req, res) => {
     });
 
     const token = signSessionToken(user, sessionId);
+    setAuthCookie(res, token);
     const permissions = resolveUserPermissions(user, settings.rolePermissions);
 
     return res.status(201).json({
-      token,
       requiresVerification: false,
       user: sanitizeUser(user, permissions, settings),
     });
   } catch (err) {
-    res.status(500).json({ message: "Server error", error: err.message });
+    res.status(500).json({ message: "Server error" });
   }
 };
 
@@ -187,22 +215,27 @@ const verifyEmail = async (req, res) => {
     }
 
     const tokenHash = hashToken(token);
-    const user = await User.findOne({
-      emailVerificationTokenHash: tokenHash,
-      emailVerificationExpires: { $gt: new Date() },
-    }).select("+emailVerificationTokenHash +emailVerificationExpires");
+    const tokenDoc = await AuthToken.findOneAndDelete({
+      type: "verify_email",
+      tokenHash,
+      expiresAt: { $gt: new Date() },
+    });
 
-    if (!user) {
+    if (!tokenDoc) {
       return res.status(400).json({
         message: "Verification link is invalid or has expired.",
         code: "INVALID_VERIFICATION_TOKEN",
       });
     }
 
-    user.isEmailVerified = true;
-    user.emailVerificationTokenHash = null;
-    user.emailVerificationExpires = null;
-    await user.save();
+    const user = await User.findByIdAndUpdate(
+      tokenDoc.userId,
+      { $set: { isEmailVerified: true } },
+      { new: true },
+    );
+    if (!user) {
+      return res.status(400).json({ message: "Verification link is invalid." });
+    }
 
     const device = parseDeviceInfo(req);
     await recordAuditLog({
@@ -217,10 +250,9 @@ const verifyEmail = async (req, res) => {
 
     res.json({
       message: "Email verified successfully. You can now sign in.",
-      email: user.email,
     });
   } catch (err) {
-    res.status(500).json({ message: "Server error", error: err.message });
+    res.status(500).json({ message: "Server error" });
   }
 };
 
@@ -231,34 +263,36 @@ const resendVerification = async (req, res) => {
       return res.status(400).json({ message: "Email is required" });
     }
 
+    const genericMessage =
+      "If that email is registered and awaiting verification, a verification link has been sent.";
     const normalizedEmail = String(email).trim().toLowerCase();
     const user = await User.findOne({ email: normalizedEmail });
 
-    if (!user) {
-      return res.json({
-        message: "If that email exists, a verification link has been issued.",
-      });
-    }
-    if (user.isEmailVerified) {
-      return res.status(400).json({ message: "Email is already verified." });
+    if (!user || user.isEmailVerified) {
+      return res.json({ message: genericMessage });
     }
 
     const rawToken = generateSecureToken(24);
-    user.emailVerificationTokenHash = hashToken(rawToken);
-    user.emailVerificationExpires = new Date(Date.now() + 24 * 60 * 60 * 1000);
-    await user.save();
+    await AuthToken.deleteMany({ userId: user._id, type: "verify_email" });
+    await AuthToken.create({
+      userId: user._id,
+      type: "verify_email",
+      tokenHash: hashToken(rawToken),
+      expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
+    });
 
     const clientOrigin = process.env.CLIENT_URL || "http://localhost:3000";
-    const payload = {
-      message: "Verification link regenerated.",
-    };
-    if (process.env.NODE_ENV !== "production") {
+    const verificationUrl = `${clientOrigin}/verify-email?token=${rawToken}`;
+    await sendVerificationEmail(user.email, verificationUrl);
+
+    const payload = { message: genericMessage };
+    if (canReturnDevTokens()) {
       payload.verificationToken = rawToken;
-      payload.verificationUrl = `${clientOrigin}/verify-email?token=${rawToken}`;
+      payload.verificationUrl = verificationUrl;
     }
     res.json(payload);
   } catch (err) {
-    res.status(500).json({ message: "Server error", error: err.message });
+    res.status(500).json({ message: "Server error" });
   }
 };
 
@@ -275,14 +309,15 @@ const login = async (req, res) => {
     const user = await User.findOne({ email: normalizedEmail });
 
     if (!user) {
+      await bcrypt.compare(password, DUMMY_BCRYPT_HASH);
       await recordAuditLog({
         actorEmail: normalizedEmail,
         category: "AUTH",
-        action: "LOGIN_FAILED_UNKNOWN_EMAIL",
+        action: "LOGIN_FAILED",
         ipAddress: device.ipAddress,
         deviceLabel: device.deviceLabel,
       });
-      return res.status(401).json({ message: "Invalid credentials" });
+      return res.status(401).json({ message: "Invalid email or password." });
     }
 
     if (user.isActive === false) {
@@ -343,20 +378,22 @@ const login = async (req, res) => {
         ipAddress: device.ipAddress,
         deviceLabel: device.deviceLabel,
         userAgent: device.userAgent,
-        reason: "Invalid password",
+        reason: "Invalid credentials",
       });
 
       if (user.failedLoginAttempts >= maxAttempts) {
         user.lockUntil = new Date(Date.now() + lockoutMinutes * 60 * 1000);
+        const lockMsg = `Account locked for ${lockoutMinutes} minutes after ${user.failedLoginAttempts} failed login attempts.`;
         pushSecurityAlert(user, {
           type: "ACCOUNT_LOCKED",
           severity: "high",
           title: "Account temporarily locked",
-          message: `Account locked for ${lockoutMinutes} minutes after ${user.failedLoginAttempts} failed login attempts.`,
+          message: lockMsg,
           ipAddress: device.ipAddress,
           deviceLabel: device.deviceLabel,
         });
         await user.save();
+        await sendSecurityAlertEmail(user.email, "Account Locked", lockMsg);
 
         await recordAuditLog({
           actorId: user._id,
@@ -400,10 +437,8 @@ const login = async (req, res) => {
         details: { failedAttempts: user.failedLoginAttempts },
       });
 
-      const remaining = maxAttempts - user.failedLoginAttempts;
       return res.status(401).json({
-        message: `Invalid credentials. ${remaining} attempt${remaining === 1 ? "" : "s"} remaining before account lockout.`,
-        remainingAttempts: remaining,
+        message: "Invalid email or password.",
       });
     }
 
@@ -425,28 +460,27 @@ const login = async (req, res) => {
       });
     }
 
-    // Successful authentication: reset lockout counters
     user.failedLoginAttempts = 0;
     user.lockUntil = null;
 
-    // Detect login from a new device/IP
     const hadPreviousLogins = Boolean(user.lastLoginAt);
     const knownDevices = user.knownDeviceFingerprints || [];
     if (hadPreviousLogins && !knownDevices.includes(device.deviceFingerprint)) {
+      const msg = `Signed in from ${device.deviceLabel} (IP: ${device.ipAddress}).`;
       pushSecurityAlert(user, {
         type: "NEW_DEVICE_LOGIN",
         severity: "medium",
         title: "New device sign-in detected",
-        message: `Signed in from ${device.deviceLabel} (IP: ${device.ipAddress}).`,
+        message: msg,
         ipAddress: device.ipAddress,
         deviceLabel: device.deviceLabel,
       });
+      await sendSecurityAlertEmail(user.email, "New Device Sign-In", msg);
     }
     if (!knownDevices.includes(device.deviceFingerprint)) {
       user.knownDeviceFingerprints = [...knownDevices, device.deviceFingerprint].slice(-10);
     }
 
-    // Prevent duplicate sessions across devices when policy is enabled
     let revokedCount = 0;
     if (settings.security?.preventDuplicateSessions !== false) {
       const existingActive = await Session.find({
@@ -521,17 +555,18 @@ const login = async (req, res) => {
     });
 
     const token = signSessionToken(user, sessionId);
+    setAuthCookie(res, token);
+
     const permissions = resolveUserPermissions(user, settings.rolePermissions);
     const sanitized = sanitizeUser(user, permissions, settings);
 
     res.json({
-      token,
       user: sanitized,
       revokedPriorSessions: revokedCount,
       passwordPolicyStatus: sanitized.passwordPolicyStatus,
     });
   } catch (err) {
-    res.status(500).json({ message: "Server error", error: err.message });
+    res.status(500).json({ message: "Server error" });
   }
 };
 
@@ -542,19 +577,25 @@ const forgotPassword = async (req, res) => {
       return res.status(400).json({ message: "Email is required" });
     }
 
+    const genericMessage =
+      "If that account exists, a password reset link has been sent (valid for 15 minutes).";
     const normalizedEmail = String(email).trim().toLowerCase();
     const user = await User.findOne({ email: normalizedEmail });
     const device = parseDeviceInfo(req);
 
     if (!user) {
-      return res.json({
-        message: "If that account exists, a password reset link has been generated.",
-      });
+      return res.json({ message: genericMessage });
     }
 
     const rawResetToken = generateSecureToken(24);
-    user.passwordResetTokenHash = hashToken(rawResetToken);
-    user.passwordResetExpires = new Date(Date.now() + 15 * 60 * 1000); // 15 min
+    await AuthToken.deleteMany({ userId: user._id, type: "reset_password" });
+    await AuthToken.create({
+      userId: user._id,
+      type: "reset_password",
+      tokenHash: hashToken(rawResetToken),
+      expiresAt: new Date(Date.now() + 15 * 60 * 1000),
+    });
+
     pushSecurityAlert(user, {
       type: "PASSWORD_RESET_REQUESTED",
       severity: "medium",
@@ -564,6 +605,10 @@ const forgotPassword = async (req, res) => {
       deviceLabel: device.deviceLabel,
     });
     await user.save();
+
+    const clientOrigin = process.env.CLIENT_URL || "http://localhost:3000";
+    const resetUrl = `${clientOrigin}/reset-password?token=${rawResetToken}`;
+    await sendPasswordResetEmail(user.email, resetUrl);
 
     await recordAuditLog({
       actorId: user._id,
@@ -575,17 +620,14 @@ const forgotPassword = async (req, res) => {
       deviceLabel: device.deviceLabel,
     });
 
-    const clientOrigin = process.env.CLIENT_URL || "http://localhost:3000";
-    const payload = {
-      message: "Password reset token generated (valid for 15 minutes).",
-    };
-    if (process.env.NODE_ENV !== "production") {
+    const payload = { message: genericMessage };
+    if (canReturnDevTokens()) {
       payload.resetToken = rawResetToken;
-      payload.resetUrl = `${clientOrigin}/reset-password?token=${rawResetToken}`;
+      payload.resetUrl = resetUrl;
     }
     res.json(payload);
   } catch (err) {
-    res.status(500).json({ message: "Server error", error: err.message });
+    res.status(500).json({ message: "Server error" });
   }
 };
 
@@ -599,16 +641,22 @@ const resetPassword = async (req, res) => {
     }
 
     const tokenHash = hashToken(token);
-    const user = await User.findOne({
-      passwordResetTokenHash: tokenHash,
-      passwordResetExpires: { $gt: new Date() },
-    }).select("+passwordResetTokenHash +passwordResetExpires +passwordHistory");
+    const tokenDoc = await AuthToken.findOne({
+      type: "reset_password",
+      tokenHash,
+      expiresAt: { $gt: new Date() },
+    });
 
-    if (!user) {
+    if (!tokenDoc) {
       return res.status(400).json({
         message: "Password reset token is invalid or has expired.",
         code: "INVALID_RESET_TOKEN",
       });
+    }
+
+    const user = await User.findById(tokenDoc.userId).select("+passwordHistory");
+    if (!user) {
+      return res.status(400).json({ message: "Password reset token is invalid." });
     }
 
     const strength = validatePasswordStrength(newPassword, user.email);
@@ -631,8 +679,6 @@ const resetPassword = async (req, res) => {
 
     const device = parseDeviceInfo(req);
     user.password = newPassword;
-    user.passwordResetTokenHash = null;
-    user.passwordResetExpires = null;
     user.failedLoginAttempts = 0;
     user.lockUntil = null;
     user.mustChangePassword = false;
@@ -645,6 +691,7 @@ const resetPassword = async (req, res) => {
       deviceLabel: device.deviceLabel,
     });
     await user.save();
+    await AuthToken.deleteMany({ userId: user._id, type: "reset_password" });
 
     await Session.updateMany(
       { userId: user._id, isActive: true },
@@ -667,11 +714,12 @@ const resetPassword = async (req, res) => {
       deviceLabel: device.deviceLabel,
     });
 
+    clearAuthCookie(res);
     res.json({
       message: "Password has been reset successfully. Please sign in with your new password.",
     });
   } catch (err) {
-    res.status(500).json({ message: "Server error", error: err.message });
+    res.status(500).json({ message: "Server error" });
   }
 };
 
@@ -746,10 +794,10 @@ const changePassword = async (req, res) => {
 
     res.json({
       message: "Password updated successfully.",
-      passwordPolicyStatus: getPasswordPolicyStatus(user, req.systemSettings),
+      passwordPolicyStatus: computePasswordPolicyStatus(user, req.systemSettings),
     });
   } catch (err) {
-    res.status(500).json({ message: "Server error", error: err.message });
+    res.status(500).json({ message: "Server error" });
   }
 };
 
@@ -765,18 +813,21 @@ const logout = async (req, res) => {
         },
       },
     );
+    const device = parseDeviceInfo(req);
     await recordAuditLog({
       actorId: req.user._id,
       actorEmail: req.user.email,
       actorRole: req.userRole,
       category: "AUTH",
       action: "LOGOUT",
-      ipAddress: parseDeviceInfo(req).ipAddress,
-      deviceLabel: parseDeviceInfo(req).deviceLabel,
+      ipAddress: device.ipAddress,
+      deviceLabel: device.deviceLabel,
     });
+    clearAuthCookie(res);
     res.json({ message: "Logged out successfully" });
   } catch (err) {
-    res.status(500).json({ message: "Server error", error: err.message });
+    clearAuthCookie(res);
+    res.status(500).json({ message: "Server error" });
   }
 };
 
@@ -785,7 +836,8 @@ const getMe = async (req, res) => {
     const adminCount = await User.countDocuments({ role: "admin" });
     res.json({
       user: sanitizeUser(req.user, req.userPermissions, req.systemSettings),
-      canBootstrapAdmin: adminCount === 0,
+      canBootstrapAdmin: adminCount === 0 && !process.env.BOOTSTRAP_ADMIN_TOKEN,
+      requiresBootstrapToken: Boolean(process.env.BOOTSTRAP_ADMIN_TOKEN),
     });
   } catch (err) {
     res.status(500).json({ message: "Server error" });
@@ -827,11 +879,11 @@ const getSecurityOverview = async (req, res) => {
       revokedSessions,
       loginHistory: [...(req.user.loginHistory || [])].reverse(),
       securityAlerts: [...(req.user.securityAlerts || [])].reverse(),
-      passwordPolicyStatus: getPasswordPolicyStatus(req.user, req.systemSettings),
+      passwordPolicyStatus: computePasswordPolicyStatus(req.user, req.systemSettings),
       securityPolicy: req.systemSettings?.security || {},
     });
   } catch (err) {
-    res.status(500).json({ message: "Failed to fetch security overview", error: err.message });
+    res.status(500).json({ message: "Failed to fetch security overview" });
   }
 };
 
@@ -851,6 +903,10 @@ const revokeSession = async (req, res) => {
     session.revokedReason = "Revoked by user";
     await session.save();
 
+    if (sessionId === req.sessionId) {
+      clearAuthCookie(res);
+    }
+
     await recordAuditLog({
       actorId: req.user._id,
       actorEmail: req.user.email,
@@ -865,7 +921,7 @@ const revokeSession = async (req, res) => {
       revokedCurrent: sessionId === req.sessionId,
     });
   } catch (err) {
-    res.status(500).json({ message: "Failed to revoke session", error: err.message });
+    res.status(500).json({ message: "Failed to revoke session" });
   }
 };
 
@@ -886,7 +942,7 @@ const revokeOtherSessions = async (req, res) => {
       revokedCount: result.modifiedCount || 0,
     });
   } catch (err) {
-    res.status(500).json({ message: "Failed to revoke sessions", error: err.message });
+    res.status(500).json({ message: "Failed to revoke sessions" });
   }
 };
 
@@ -909,26 +965,55 @@ const acknowledgeSecurityAlert = async (req, res) => {
       securityAlerts: [...(req.user.securityAlerts || [])].reverse(),
     });
   } catch (err) {
-    res.status(500).json({ message: "Failed to update alert", error: err.message });
+    res.status(500).json({ message: "Failed to update alert" });
   }
 };
 
-// Safe first-time Admin bootstrap: succeeds ONLY when zero admins exist
 const bootstrapAdmin = async (req, res) => {
   try {
-    const adminCount = await User.countDocuments({ role: "admin" });
-    if (adminCount > 0) {
+    const configuredToken = process.env.BOOTSTRAP_ADMIN_TOKEN;
+    if (configuredToken) {
+      const provided = String(req.body?.bootstrapToken || "");
+      const bufA = Buffer.from(configuredToken, "utf8");
+      const bufB = Buffer.from(provided, "utf8");
+      if (bufA.length !== bufB.length || !crypto.timingSafeEqual(bufA, bufB)) {
+        return res.status(403).json({ message: "Invalid bootstrap admin token." });
+      }
+    } else if (process.env.NODE_ENV === "production") {
       return res.status(403).json({
-        message: "An administrator already exists. Ask an admin to update your role.",
+        message: "BOOTSTRAP_ADMIN_TOKEN is required in production.",
       });
     }
 
-    req.user.role = "admin";
-    await req.user.save();
+    const existingAdminCount = await User.countDocuments({ role: "admin" });
+    if (existingAdminCount > 0) {
+      return res.status(403).json({
+        message: "An administrator already exists.",
+      });
+    }
+
+    // Atomic guard against concurrent bootstrap races
+    const claimed = await SystemSettings.findOneAndUpdate(
+      { key: "global", adminBootstrapped: { $ne: true } },
+      { $set: { adminBootstrapped: true } },
+      { new: true },
+    );
+
+    if (!claimed) {
+      return res.status(403).json({
+        message: "Administrator bootstrap has already been completed.",
+      });
+    }
+
+    const updatedUser = await User.findByIdAndUpdate(
+      req.userId,
+      { $set: { role: "admin" } },
+      { new: true },
+    );
 
     await recordAuditLog({
-      actorId: req.user._id,
-      actorEmail: req.user.email,
+      actorId: updatedUser._id,
+      actorEmail: updatedUser.email,
       actorRole: "admin",
       category: "ADMIN",
       action: "ADMIN_BOOTSTRAPPED",
@@ -936,15 +1021,15 @@ const bootstrapAdmin = async (req, res) => {
     });
 
     const permissions = resolveUserPermissions(
-      req.user,
+      updatedUser,
       req.systemSettings?.rolePermissions,
     );
     res.json({
       message: "Promoted to Administrator.",
-      user: sanitizeUser(req.user, permissions, req.systemSettings),
+      user: sanitizeUser(updatedUser, permissions, req.systemSettings),
     });
   } catch (err) {
-    res.status(500).json({ message: "Bootstrap failed", error: err.message });
+    res.status(500).json({ message: "Bootstrap failed" });
   }
 };
 

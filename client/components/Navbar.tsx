@@ -31,9 +31,16 @@ export function Navbar() {
         ...(hasAnyPermission(user, ["interview:create", "placement:read_own"])
           ? [{ href: "/dashboard", label: "Dashboard", icon: "⚡" }]
           : []),
+        ...(hasPermission(user, "arena:play")
+          ? [{ href: "/arena", label: "Arena", icon: "🏆" }]
+          : []),
+        ...(hasPermission(user, "recruiter:create")
+          ? [{ href: "/recruiter", label: "Recruiter", icon: "💼" }]
+          : []),
         ...(hasAnyPermission(user, [
+          "mentor:students_read",
           "mentor:feedback_write",
-          "placement:read_all",
+          "interview:read_all",
         ])
           ? [{ href: "/mentor", label: "Mentor Portal", icon: "🎓" }]
           : []),
@@ -44,7 +51,7 @@ export function Navbar() {
         ])
           ? [{ href: "/admin", label: "Admin Console", icon: "🛠️" }]
           : []),
-        ...(hasPermission(user, "security:manage_own") || true
+        ...(hasPermission(user, "security:manage_own")
           ? [
               {
                 href: "/security",
@@ -72,7 +79,8 @@ export function Navbar() {
         <div className="flex justify-between items-center h-16">
           <Link
             href="/"
-            className="flex items-center gap-2.5 group flex-shrink-0"
+            onClick={() => setMobileOpen(false)}
+            className="flex items-center gap-2.5 group shrink-0"
           >
             <div className="relative w-9 h-9">
               <div className="absolute inset-0 bg-gradient-to-br from-primary to-accent rounded-xl rotate-6 opacity-40 group-hover:rotate-12 transition-transform duration-300" />
@@ -92,29 +100,29 @@ export function Navbar() {
             </div>
           </Link>
 
-          <div className="hidden md:flex items-center gap-1">
+          <div className="hidden lg:flex items-center gap-1">
             {navLinks.map((link) => (
-              <Link key={link.href} href={link.href}>
-                <button
-                  className={`relative px-4 py-2 text-sm font-medium rounded-full transition-all duration-200 ${
-                    isActive(link.href)
-                      ? "text-primary bg-primary/10"
-                      : "text-muted-foreground hover:text-foreground hover:bg-muted/50"
-                  }`}
-                >
-                  <span className="flex items-center gap-1.5">
-                    <span className="text-xs">{link.icon}</span>
-                    {link.label}
-                  </span>
-                  {isActive(link.href) && (
-                    <span className="absolute bottom-0.5 left-1/2 -translate-x-1/2 w-1 h-1 rounded-full bg-primary" />
-                  )}
-                </button>
+              <Link
+                key={link.href}
+                href={link.href}
+                className={`relative px-3.5 py-2 text-sm font-medium rounded-full transition-all duration-200 whitespace-nowrap ${
+                  isActive(link.href)
+                    ? "text-primary bg-primary/10"
+                    : "text-muted-foreground hover:text-foreground hover:bg-muted/50"
+                }`}
+              >
+                <span className="flex items-center gap-1.5">
+                  <span className="text-xs">{link.icon}</span>
+                  {link.label}
+                </span>
+                {isActive(link.href) && (
+                  <span className="absolute bottom-0.5 left-1/2 -translate-x-1/2 w-1 h-1 rounded-full bg-primary" />
+                )}
               </Link>
             ))}
           </div>
 
-          <div className="hidden md:flex items-center gap-2">
+          <div className="hidden lg:flex items-center gap-2">
             {isLoggedIn ? (
               <>
                 {canBootstrapAdmin && (
@@ -129,7 +137,7 @@ export function Navbar() {
                 )}
 
                 <div className="flex items-center gap-2 bg-muted/50 border border-border/60 rounded-full pl-1.5 pr-3 py-1">
-                  <div className="w-6 h-6 rounded-full bg-gradient-to-br from-primary to-accent flex items-center justify-center flex-shrink-0">
+                  <div className="w-6 h-6 rounded-full bg-gradient-to-br from-primary to-accent flex items-center justify-center shrink-0">
                     <span className="text-white text-[10px] font-black">
                       {initial}
                     </span>
@@ -155,35 +163,33 @@ export function Navbar() {
               </>
             ) : (
               <>
-                <Link href="/login">
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className={`rounded-full transition-colors ${
-                      isActive("/login")
-                        ? "bg-muted text-foreground"
-                        : "text-muted-foreground hover:text-foreground"
-                    }`}
-                  >
-                    Login
-                  </Button>
+                <Link
+                  href="/login"
+                  className={`px-3.5 py-2 text-sm font-medium rounded-full transition-colors ${
+                    isActive("/login")
+                      ? "bg-muted text-foreground"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  Login
                 </Link>
-                <Link href="/register">
-                  <Button
-                    size="sm"
-                    className="rounded-full bg-gradient-to-r from-primary to-accent hover:opacity-90 text-white shadow-md hover:shadow-primary/25 hover:shadow-lg transition-all duration-200 font-semibold"
-                  >
-                    Get Started →
-                  </Button>
+                <Link
+                  href="/register"
+                  className="px-4 py-2 text-sm rounded-full bg-gradient-to-r from-primary to-accent hover:opacity-90 text-white shadow-md transition-all duration-200 font-semibold"
+                >
+                  Get Started →
                 </Link>
               </>
             )}
           </div>
 
           <button
+            type="button"
             onClick={() => setMobileOpen((v) => !v)}
-            className="md:hidden relative w-9 h-9 flex flex-col items-center justify-center gap-1.5 rounded-xl hover:bg-muted/50 transition-colors"
+            className="lg:hidden relative w-10 h-10 flex flex-col items-center justify-center gap-1.5 rounded-xl hover:bg-muted/50 transition-colors"
             aria-label="Toggle menu"
+            aria-expanded={mobileOpen}
+            aria-controls="mobile-nav-menu"
           >
             <span
               className={`block h-0.5 w-5 bg-foreground rounded-full transition-all duration-300 origin-center ${mobileOpen ? "rotate-45 translate-y-2" : ""}`}
@@ -199,8 +205,11 @@ export function Navbar() {
       </div>
 
       <div
-        className={`md:hidden overflow-hidden transition-all duration-300 ease-in-out ${
-          mobileOpen ? "max-h-screen opacity-100" : "max-h-0 opacity-0"
+        id="mobile-nav-menu"
+        className={`lg:hidden overflow-hidden transition-all duration-300 ease-in-out ${
+          mobileOpen
+            ? "max-h-[calc(100dvh-4rem)] opacity-100 overflow-y-auto"
+            : "max-h-0 opacity-0"
         }`}
       >
         <div className="bg-background/95 backdrop-blur-xl border-t border-border/50 px-4 py-4 space-y-1">
@@ -209,17 +218,14 @@ export function Navbar() {
               key={link.href}
               href={link.href}
               onClick={() => setMobileOpen(false)}
+              className={`flex items-center gap-3 px-4 py-3 rounded-xl transition-colors ${
+                isActive(link.href)
+                  ? "bg-primary/10 text-primary"
+                  : "text-muted-foreground hover:bg-muted/50 hover:text-foreground"
+              }`}
             >
-              <div
-                className={`flex items-center gap-3 px-4 py-3 rounded-xl transition-colors ${
-                  isActive(link.href)
-                    ? "bg-primary/10 text-primary"
-                    : "text-muted-foreground hover:bg-muted/50 hover:text-foreground"
-                }`}
-              >
-                <span className="text-lg">{link.icon}</span>
-                <span className="font-medium">{link.label}</span>
-              </div>
+              <span className="text-lg">{link.icon}</span>
+              <span className="font-medium">{link.label}</span>
             </Link>
           ))}
 
@@ -228,7 +234,7 @@ export function Navbar() {
           {isLoggedIn ? (
             <div className="space-y-2">
               <div className="flex items-center gap-3 px-4 py-2">
-                <div className="w-9 h-9 rounded-full bg-gradient-to-br from-primary to-accent flex items-center justify-center flex-shrink-0">
+                <div className="w-9 h-9 rounded-full bg-gradient-to-br from-primary to-accent flex items-center justify-center shrink-0">
                   <span className="text-white text-sm font-black">
                     {initial}
                   </span>
@@ -248,7 +254,10 @@ export function Navbar() {
 
               {canBootstrapAdmin && (
                 <Button
-                  onClick={() => void bootstrapAdmin()}
+                  onClick={() => {
+                    setMobileOpen(false);
+                    void bootstrapAdmin();
+                  }}
                   variant="outline"
                   className="w-full rounded-xl border-primary/40 text-primary"
                 >
@@ -257,7 +266,10 @@ export function Navbar() {
               )}
 
               <Button
-                onClick={() => void logout()}
+                onClick={() => {
+                  setMobileOpen(false);
+                  void logout();
+                }}
                 variant="outline"
                 className="w-full rounded-xl border-border/60 hover:border-destructive/50 hover:text-destructive hover:bg-destructive/5"
               >
@@ -266,15 +278,19 @@ export function Navbar() {
             </div>
           ) : (
             <div className="space-y-2 pt-1">
-              <Link href="/login" className="block">
-                <Button variant="outline" className="w-full rounded-xl">
-                  Login
-                </Button>
+              <Link
+                href="/login"
+                onClick={() => setMobileOpen(false)}
+                className="block w-full text-center py-2.5 px-4 rounded-xl border border-border text-sm font-medium"
+              >
+                Login
               </Link>
-              <Link href="/register" className="block">
-                <Button className="w-full rounded-xl bg-gradient-to-r from-primary to-accent hover:opacity-90 text-white font-semibold">
-                  Get Started Free →
-                </Button>
+              <Link
+                href="/register"
+                onClick={() => setMobileOpen(false)}
+                className="block w-full text-center py-2.5 px-4 rounded-xl bg-gradient-to-r from-primary to-accent text-white text-sm font-semibold"
+              >
+                Get Started Free →
               </Link>
             </div>
           )}

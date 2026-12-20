@@ -1,7 +1,7 @@
-const Groq = require("groq-sdk");
-const jwt = require("jsonwebtoken");
 const Interview = require("../models/Interview.js");
 const PlacementProfile = require("../models/PlacementProfile.js");
+const SkillQuiz = require("../models/SkillQuiz.js");
+const Groq = require("groq-sdk");
 const {
   DEFAULT_SCORING_RULES,
   CANDIDATE_TRACKS,
@@ -9,11 +9,13 @@ const {
   INDUSTRY_SKILLS_BY_DOMAIN,
 } = require("../config/readinessConfig.js");
 
-const groq = new Groq({
-  apiKey: process.env.GROQ_API_KEY,
-});
+const ALLOWED_DOMAINS = Object.keys(INDUSTRY_SKILLS_BY_DOMAIN);
 
-const MODEL_NAME = "llama-3.3-70b-versatile";
+const groq = process.env.GROQ_API_KEY
+  ? new Groq({ apiKey: process.env.GROQ_API_KEY })
+  : null;
+
+const MODEL_NAME = "openai/gpt-oss-120b";
 
 function parseJsonObject(raw = "") {
   const match = String(raw).match(/\{[\s\S]*\}/);
@@ -93,6 +95,7 @@ function computeResumeScore(resumeAnalysis) {
   return Math.max(0, Math.min(100, Math.round(skillPts + strengthPts + levelPts + summaryPts)));
 }
 
+
 function computeInterviewMetrics(interviews = []) {
   if (!interviews.length) {
     return {
@@ -111,31 +114,51 @@ function computeInterviewMetrics(interviews = []) {
   const sorted = [...interviews].sort(
     (a, b) => new Date(a.createdAt) - new Date(b.createdAt),
   );
+
   const scores = sorted.map((i) => Number(i.score) || 0);
+
   const averageScore = Math.round(
     scores.reduce((sum, s) => sum + s, 0) / scores.length,
   );
+
   const latestScore = scores[scores.length - 1];
+
   const improvementDelta =
     scores.length >= 2 ? latestScore - scores[0] : 0;
 
   const avgMetric = (key) => {
     const vals = sorted.map((i) => {
-      const m = i.finalReport?.metrics?.[key];
-      return Number.isFinite(Number(m)) ? Number(m) : Number(i.score) || 0;
+      const m = Number(i.finalReport?.metrics?.[key]);
+
+      if (!Number.isFinite(m)) {
+        return Number(i.score) || 0;
+      }
+
+      // Convert scores out of 10 into percentages.
+      const normalized = m <= 10 ? m * 10 : m;
+
+      return Math.max(0, Math.min(100, normalized));
     });
-    return Math.round(vals.reduce((s, v) => s + v, 0) / vals.length);
+
+    return Math.round(
+      vals.reduce((sum, value) => sum + value, 0) / vals.length,
+    );
   };
 
   const weakAreasSet = new Set();
+
   for (const iv of sorted) {
     const areas = iv.finalReport?.areasToImprove || [];
+
     for (const area of areas) {
       if (area) weakAreasSet.add(area);
     }
+
     for (const step of iv.difficultyHistory || []) {
       if (step.skipped || step.repeated || (step.score ?? 100) < 55) {
-        weakAreasSet.add(`${iv.domain}: ${step.difficulty}-level concepts`);
+        weakAreasSet.add(
+          `${iv.domain}: ${step.difficulty}-level concepts`,
+        );
       }
     }
   }
@@ -149,9 +172,12 @@ function computeInterviewMetrics(interviews = []) {
     communicationClarity: avgMetric("communicationClarity"),
     problemSolving: avgMetric("problemSolving"),
     weakAreas: Array.from(weakAreasSet).slice(0, 6),
-    domainsPracticed: Array.from(new Set(sorted.map((i) => i.domain))),
+    domainsPracticed: Array.from(
+      new Set(sorted.map((i) => i.domain)),
+    ),
   };
 }
+
 
 function computeSkillMetrics(skillAssessments = []) {
   if (!skillAssessments.length) {
@@ -185,12 +211,63 @@ function computeSkillMetrics(skillAssessments = []) {
   };
 }
 
-function calculateOverallReadiness({ resumeScore, interviewScore, skillScore }, rules) {
-  const weighted =
-    resumeScore * rules.weights.resume +
-    interviewScore * rules.weights.interview +
-    skillScore * rules.weights.skillAssessment;
+function calculateOverallReadiness(
+  { resumeScore, interviewScore, skillScore },
+  rules,
+  availability = { hasResume: true, hasInterviews: true, hasSkillAssessments: true },
+) {
+  const active = [];
+  if (availability.hasResume) {
+    active.push({ key: "resume", score: resumeScore, weight: rules.weights.resume });
+  }
+  if (availability.hasInterviews) {
+    active.push({ key: "interview", score: interviewScore, weight: rules.weights.interview });
+  }
+  if (availability.hasSkillAssessments) {
+    active.push({ key: "skillAssessment", score: skillScore, weight: rules.weights.skillAssessment });
+  }
+
+  if (!active.length) return 0;
+
+  const activeWeightSum = active.reduce((sum, item) => sum + item.weight, 0);
+  if (activeWeightSum <= 0) {
+    return Math.max(
+      0,
+      Math.min(100, Math.round(active.reduce((sum, item) => sum + item.score, 0) / active.length)),
+    );
+  }
+
+  const weighted = active.reduce(
+    (sum, item) => sum + item.score * (item.weight / activeWeightSum),
+    0,
+  );
   return Math.max(0, Math.min(100, Math.round(weighted)));
+}
+
+function getEffectiveWeights(rules, availability) {
+  const entries = [
+    { key: "resume", active: availability.hasResume, weight: rules.weights.resume },
+    { key: "interview", active: availability.hasInterviews, weight: rules.weights.interview },
+    { key: "skillAssessment", active: availability.hasSkillAssessments, weight: rules.weights.skillAssessment },
+  ];
+  const activeSum = entries
+    .filter((e) => e.active)
+    .reduce((sum, e) => sum + e.weight, 0);
+
+  return {
+    resume:
+      availability.hasResume && activeSum > 0
+        ? Number((rules.weights.resume / activeSum).toFixed(4))
+        : 0,
+    interview:
+      availability.hasInterviews && activeSum > 0
+        ? Number((rules.weights.interview / activeSum).toFixed(4))
+        : 0,
+    skillAssessment:
+      availability.hasSkillAssessments && activeSum > 0
+        ? Number((rules.weights.skillAssessment / activeSum).toFixed(4))
+        : 0,
+  };
 }
 
 function classifyCandidate({ overallScore, interviewCount, improvementDelta }, rules) {
@@ -369,6 +446,17 @@ async function generatePersonalizedReport({
   const interviewMetrics = computeInterviewMetrics(interviews);
   const skillMetrics = computeSkillMetrics(profile.skillAssessments);
 
+  const hasResume = Boolean(profile.resumeAnalysis);
+  const hasInterviews = interviewMetrics.interviewCount > 0;
+  const hasSkillAssessments = skillMetrics.assessmentCount > 0;
+  const availability = { hasResume, hasInterviews, hasSkillAssessments };
+  const missingComponents = [
+    ...(!hasResume ? ["resume"] : []),
+    ...(!hasInterviews ? ["interview"] : []),
+    ...(!hasSkillAssessments ? ["skillAssessment"] : []),
+  ];
+  const effectiveWeights = getEffectiveWeights(rules, availability);
+
   const overallScore = calculateOverallReadiness(
     {
       resumeScore,
@@ -376,6 +464,7 @@ async function generatePersonalizedReport({
       skillScore: skillMetrics.skillScore,
     },
     rules,
+    availability,
   );
 
   const category = classifyCandidate(
@@ -397,6 +486,11 @@ async function generatePersonalizedReport({
     technicalAccuracy: interviewMetrics.technicalAccuracy,
     communicationClarity: interviewMetrics.communicationClarity,
     problemSolving: interviewMetrics.problemSolving,
+    missingComponents,
+    effectiveWeights,
+    scoringPolicy: missingComponents.length
+      ? "redistribute_available"
+      : "full_weighted",
   };
 
   const fallback = buildFallbackReport({
@@ -466,7 +560,9 @@ Return ONLY valid JSON:
     "interviewTopics": ["3-4 specific interview topics to practice next"]
   }
 }`;
-
+if (!groq) {
+  throw new Error("GROQ_API_KEY is not configured");
+}
     const completion = await groq.chat.completions.create({
       model: MODEL_NAME,
       messages: [{ role: "user", content: prompt }],
@@ -633,7 +729,12 @@ const evaluateReadiness = async (req, res) => {
       profile.candidateType = candidateType;
     }
     if (targetDomain && typeof targetDomain === "string") {
-      profile.targetDomain = targetDomain;
+      if (!ALLOWED_DOMAINS.includes(targetDomain.trim())) {
+        return res.status(400).json({
+          message: `Invalid targetDomain. Allowed: ${ALLOWED_DOMAINS.join(", ")}`,
+        });
+      }
+      profile.targetDomain = targetDomain.trim();
     }
 
     const interviews = await Interview.find({
@@ -679,7 +780,12 @@ const updateCandidateSettings = async (req, res) => {
     }
 
     if (targetDomain && typeof targetDomain === "string") {
-      profile.targetDomain = targetDomain;
+      if (!ALLOWED_DOMAINS.includes(targetDomain.trim())) {
+        return res.status(400).json({
+          message: `Invalid targetDomain. Allowed: ${ALLOWED_DOMAINS.join(", ")}`,
+        });
+      }
+      profile.targetDomain = targetDomain.trim();
     }
 
     if (scoringRules) {
@@ -704,7 +810,13 @@ const updateCandidateSettings = async (req, res) => {
 // ── POST /api/placement/skill-assessment/questions ────────
 const getSkillAssessmentQuestions = async (req, res) => {
   try {
-    const domain = req.body?.domain || "General";
+    const requestedDomain = String(req.body?.domain || "General").trim();
+    if (!ALLOWED_DOMAINS.includes(requestedDomain)) {
+      return res.status(400).json({
+        message: `Invalid domain. Allowed domains: ${ALLOWED_DOMAINS.join(", ")}`,
+      });
+    }
+    const domain = requestedDomain;
     let questions = null;
 
     try {
@@ -720,8 +832,10 @@ Return ONLY valid JSON:
       "options": ["option A", "option B", "option C", "option D"],
       "correctIndex": 0
     }
-  ]
-}`;
+  ]}`;
+  if (!groq) {
+  throw new Error("GROQ_API_KEY is not configured");
+}
       const completion = await groq.chat.completions.create({
         model: MODEL_NAME,
         messages: [{ role: "user", content: prompt }],
@@ -810,23 +924,20 @@ Return ONLY valid JSON:
       ];
     }
 
-    const quizSecret = process.env.JWT_SECRET || "readiness-quiz-fallback-key";
-    const quizToken = jwt.sign(
-      {
-        userId: req.userId,
-        domain,
-        answerKey: questions.map((q) => ({
-          id: q.id,
-          topic: q.topic,
-          correctIndex: q.correctIndex,
-        })),
-      },
-      quizSecret,
-      { expiresIn: "1h" },
-    );
+    const quiz = await SkillQuiz.create({
+      userId: req.userId,
+      domain,
+      answerKey: questions.map((q) => ({
+        id: q.id,
+        topic: q.topic,
+        correctIndex: q.correctIndex,
+      })),
+      used: false,
+      expiresAt: new Date(Date.now() + 60 * 60 * 1000),
+    });
 
     const publicQuestions = questions.map(({ correctIndex, ...rest }) => rest);
-    res.json({ domain, quizToken, questions: publicQuestions });
+    res.json({ domain, quizId: quiz._id.toString(), questions: publicQuestions });
   } catch (err) {
     console.error("getSkillAssessmentQuestions error:", err);
     res
@@ -838,20 +949,51 @@ Return ONLY valid JSON:
 // ── POST /api/placement/skill-assessment/submit ───────────
 const submitSkillAssessment = async (req, res) => {
   try {
-    const { quizToken, answers = {} } = req.body || {};
-    if (!quizToken) {
-      return res.status(400).json({ message: "Missing quizToken" });
+    const { quizId, answers = {} } = req.body || {};
+    if (!quizId) {
+      return res.status(400).json({ message: "Missing quizId" });
     }
 
-    const quizSecret = process.env.JWT_SECRET || "readiness-quiz-fallback-key";
-    let decoded;
-    try {
-      decoded = jwt.verify(quizToken, quizSecret);
-    } catch {
-      return res.status(400).json({ message: "Invalid or expired skill assessment session" });
+    const existingQuiz = await SkillQuiz.findById(quizId);
+    if (!existingQuiz) {
+      return res.status(404).json({ message: "Skill assessment session not found" });
+    }
+    if (existingQuiz.userId.toString() !== req.userId) {
+      return res.status(403).json({ message: "Forbidden: quiz belongs to another user" });
+    }
+    if (existingQuiz.used) {
+      return res.status(409).json({
+        message: "This skill assessment has already been submitted.",
+        code: "QUIZ_ALREADY_USED",
+      });
+    }
+    if (existingQuiz.expiresAt <= new Date()) {
+      return res.status(400).json({
+        message: "Skill assessment session has expired.",
+        code: "QUIZ_EXPIRED",
+      });
     }
 
-    const answerKey = decoded.answerKey || [];
+    // Atomically mark used to prevent replay/race submissions
+    const quiz = await SkillQuiz.findOneAndUpdate(
+      {
+        _id: quizId,
+        userId: req.userId,
+        used: false,
+        expiresAt: { $gt: new Date() },
+      },
+      { $set: { used: true } },
+      { new: true },
+    );
+
+    if (!quiz) {
+      return res.status(409).json({
+        message: "This skill assessment was already submitted or expired.",
+        code: "QUIZ_ALREADY_USED",
+      });
+    }
+
+    const answerKey = quiz.answerKey || [];
     if (!answerKey.length) {
       return res.status(400).json({ message: "Empty assessment key" });
     }
@@ -873,7 +1015,7 @@ const submitSkillAssessment = async (req, res) => {
     const score = Math.round((correctCount / answerKey.length) * 100);
     const profile = await getOrCreateProfile(req.userId);
     profile.skillAssessments.push({
-      domain: decoded.domain || profile.targetDomain || "General",
+      domain: quiz.domain || profile.targetDomain || "General",
       score,
       totalQuestions: answerKey.length,
       correctCount,

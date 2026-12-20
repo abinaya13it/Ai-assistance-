@@ -1,5 +1,7 @@
 "use client";
 
+import { useEffect, useRef } from "react";
+
 export type DifficultyLevel = "Easy" | "Medium" | "Hard";
 
 export interface Message {
@@ -23,8 +25,14 @@ const difficultyStyle: Record<DifficultyLevel, string> = {
 };
 
 const ChatContainer = ({ messages, isLoading }: ChatContainerProps) => {
+  const bottomRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [messages, isLoading]);
+
   return (
-    <div className="flex-1 overflow-y-auto p-6 space-y-4 bg-gray-50 dark:bg-background/50">
+    <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-6 space-y-4 bg-gray-50 dark:bg-background/50">
       {messages.length === 0 && !isLoading && (
         <div className="flex items-center justify-center h-full text-gray-500">
           <p>Start an interview to begin</p>
@@ -36,7 +44,7 @@ const ChatContainer = ({ messages, isLoading }: ChatContainerProps) => {
           className={`flex ${message.isUser ? "justify-end" : "justify-start"} mb-4`}
         >
           <div
-            className={`max-w-xs lg:max-w-md px-4 py-2 rounded-lg ${
+            className={`max-w-[88%] sm:max-w-md lg:max-w-lg px-4 py-2.5 rounded-xl ${
               message.isUser
                 ? "bg-blue-500 text-white rounded-br-none"
                 : "bg-gray-200 dark:bg-muted text-gray-900 dark:text-foreground rounded-bl-none"
@@ -58,7 +66,9 @@ const ChatContainer = ({ messages, isLoading }: ChatContainerProps) => {
                 )}
               </div>
             )}
-            <p className="text-sm">{message.content}</p>
+            <p className="text-sm whitespace-pre-wrap break-words">
+              {message.content}
+            </p>
           </div>
         </div>
       ))}
@@ -69,6 +79,7 @@ const ChatContainer = ({ messages, isLoading }: ChatContainerProps) => {
           </div>
         </div>
       )}
+      <div ref={bottomRef} />
     </div>
   );
 };

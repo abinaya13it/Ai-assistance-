@@ -32,6 +32,8 @@ const InterviewSchema = new mongoose.Schema({
   domain: { type: String, required: true },
   company: { type: String, default: null },
   companyType: { type: String, default: null },
+  totalQuestions: { type: Number, default: 5, min: 5, max: 10 },
+  isSubmitting: { type: Boolean, default: false },
   currentDifficulty: {
     type: String,
     enum: ["Easy", "Medium", "Hard"],

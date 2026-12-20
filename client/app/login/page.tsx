@@ -75,7 +75,7 @@ function LoginForm() {
           </div>
         </div>
 
-        <Card className="p-8 border border-border/50 shadow-lg">
+        <Card className="p-5 sm:p-8 border border-border/50 shadow-lg">
           <div className="mb-6">
             <h1 className="text-3xl font-bold text-foreground mb-2 text-center">
               Welcome Back

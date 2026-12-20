@@ -115,12 +115,7 @@ function validatePasswordStrength(password = "", email = "") {
 
 function parseDeviceInfo(req) {
   const ua = String(req.headers["user-agent"] || "Unknown Device");
-  const forwarded = req.headers["x-forwarded-for"];
-  const ip =
-    (typeof forwarded === "string" && forwarded.split(",")[0]?.trim()) ||
-    req.ip ||
-    req.socket?.remoteAddress ||
-    "127.0.0.1";
+  const ip = req.ip || req.socket?.remoteAddress || "127.0.0.1";
 
   let browser = "Unknown Browser";
   if (/Edg\//i.test(ua)) browser = "Edge";

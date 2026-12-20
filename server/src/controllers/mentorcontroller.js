@@ -2,11 +2,28 @@ const User = require("../models/User.js");
 const Interview = require("../models/Interview.js");
 const PlacementProfile = require("../models/PlacementProfile.js");
 const MentorFeedback = require("../models/MentorFeedback.js");
+const MentorAssignment = require("../models/MentorAssignment.js");
 const { recordAuditLog } = require("../models/AuditLog.js");
+const { PERMISSIONS } = require("../config/rbac.js");
+
+function hasAllStudentReadOverride(req) {
+  return (req.userPermissions || []).includes(PERMISSIONS.INTERVIEW_READ_ALL);
+}
 
 const listStudentsForMentor = async (req, res) => {
   try {
-    const students = await User.find({ role: "student" })
+    const canSeeAll = hasAllStudentReadOverride(req);
+    let studentFilter = { role: "student" };
+
+    if (!canSeeAll) {
+      const assignments = await MentorAssignment.find({ mentorId: req.userId }).select(
+        "studentId",
+      );
+      const assignedIds = assignments.map((a) => a.studentId);
+      studentFilter = { _id: { $in: assignedIds }, role: "student" };
+    }
+
+    const students = await User.find(studentFilter)
       .select("name email isActive isEmailVerified lastLoginAt createdAt")
       .sort({ createdAt: -1 });
 
@@ -56,9 +73,9 @@ const listStudentsForMentor = async (req, res) => {
       };
     });
 
-    res.json({ students: result });
+    res.json({ students: result, scopedToAssignments: !canSeeAll });
   } catch (err) {
-    res.status(500).json({ message: "Failed to fetch students", error: err.message });
+    res.status(500).json({ message: "Failed to fetch students" });
   }
 };
 
@@ -70,6 +87,19 @@ const getStudentDetailsForMentor = async (req, res) => {
     );
     if (!student || String(student.role || "student").toLowerCase() !== "student") {
       return res.status(404).json({ message: "Student not found" });
+    }
+
+    if (!hasAllStudentReadOverride(req)) {
+      const assigned = await MentorAssignment.findOne({
+        mentorId: req.userId,
+        studentId,
+      });
+      if (!assigned) {
+        return res.status(403).json({
+          message: "You can only inspect students assigned to you.",
+          code: "FORBIDDEN",
+        });
+      }
     }
 
     const [interviews, profile, feedbackList] = await Promise.all([
@@ -104,7 +134,7 @@ const getStudentDetailsForMentor = async (req, res) => {
       feedback: feedbackList,
     });
   } catch (err) {
-    res.status(500).json({ message: "Failed to load student details", error: err.message });
+    res.status(500).json({ message: "Failed to load student details" });
   }
 };
 
@@ -128,6 +158,24 @@ const submitMentorFeedback = async (req, res) => {
     const student = await User.findById(studentId);
     if (!student) {
       return res.status(404).json({ message: "Student not found" });
+    }
+    if (String(student.role || "").toLowerCase() !== "student") {
+      return res.status(400).json({
+        message: "Mentor feedback can only be submitted for users with role 'student'.",
+      });
+    }
+
+    if (!hasAllStudentReadOverride(req)) {
+      const assigned = await MentorAssignment.findOne({
+        mentorId: req.userId,
+        studentId,
+      });
+      if (!assigned) {
+        return res.status(403).json({
+          message: "You can only provide feedback to your assigned students.",
+          code: "FORBIDDEN",
+        });
+      }
     }
 
     const cleanList = (arr) =>
@@ -163,7 +211,7 @@ const submitMentorFeedback = async (req, res) => {
 
     res.status(201).json({ feedback });
   } catch (err) {
-    res.status(500).json({ message: "Failed to save feedback", error: err.message });
+    res.status(500).json({ message: "Failed to save feedback" });
   }
 };
 
@@ -176,7 +224,7 @@ const getMyMentorFeedback = async (req, res) => {
 
     res.json({ feedback });
   } catch (err) {
-    res.status(500).json({ message: "Failed to load mentor feedback", error: err.message });
+    res.status(500).json({ message: "Failed to load mentor feedback" });
   }
 };
 

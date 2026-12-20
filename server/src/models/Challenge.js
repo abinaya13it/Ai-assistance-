@@ -32,7 +32,7 @@ const ChallengeSchema = new mongoose.Schema(
       enum: ARENA_TYPES,
       required: true,
     },
-    periodKey: { type: String, default: null, index: true },
+    periodKey: { type: String, default: null,},
     startsAt: { type: Date, required: true },
     endsAt: { type: Date, required: true },
     timeLimitSec: { type: Number, default: 300, min: 60, max: 3600 },

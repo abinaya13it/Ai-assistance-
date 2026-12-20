@@ -1,10 +1,14 @@
 const User = require("../models/User.js");
 const Session = require("../models/Session.js");
 const Interview = require("../models/Interview.js");
+const MentorAssignment = require("../models/MentorAssignment.js");
+const CompanyProfile = require("../models/CompanyProfile.js");
+const { COMPANY_PROFILES } = require("../config/companyProfiles.js");
 const { getSystemSettings } = require("../models/SystemSettings.js");
 const { AuditLog, recordAuditLog } = require("../models/AuditLog.js");
 const {
   ALL_PERMISSIONS,
+  BUILTIN_ROLES,
   getRolePermissionsMap,
   resolveUserPermissions,
 } = require("../config/rbac.js");
@@ -304,10 +308,28 @@ const upsertRolePermissions = async (req, res) => {
       return res.status(400).json({ message: "Invalid roleName" });
     }
 
-    const validPerms = permissions.filter((p) => ALL_PERMISSIONS.includes(p));
+    const validPerms = Array.from(
+      new Set(permissions.filter((p) => ALL_PERMISSIONS.includes(p))),
+    );
+
+    if (cleanRole === "admin") {
+      const requiredAdminPerms = ALL_PERMISSIONS.filter((p) =>
+        p.startsWith("admin:"),
+      );
+      const missingAdmin = requiredAdminPerms.filter(
+        (p) => !validPerms.includes(p),
+      );
+      if (missingAdmin.length > 0) {
+        return res.status(400).json({
+          message: `Cannot remove administrative permissions from 'admin': ${missingAdmin.join(", ")}`,
+          code: "ADMIN_LOCKOUT_PREVENTED",
+        });
+      }
+    }
+
     const settings = await getSystemSettings();
     const roleMap = getRolePermissionsMap(settings.rolePermissions);
-    roleMap[cleanRole] = Array.from(new Set(validPerms));
+    roleMap[cleanRole] = validPerms;
     settings.rolePermissions = roleMap;
     settings.markModified("rolePermissions");
     await settings.save();
@@ -326,7 +348,171 @@ const upsertRolePermissions = async (req, res) => {
       rolePermissions: getRolePermissionsMap(settings.rolePermissions),
     });
   } catch (err) {
-    res.status(500).json({ message: "Failed to update role", error: err.message });
+    res.status(500).json({ message: "Failed to update role" });
+  }
+};
+
+const deleteRole = async (req, res) => {
+  try {
+    const cleanRole = String(req.params.roleName || "")
+      .trim()
+      .toLowerCase();
+    if (BUILTIN_ROLES.includes(cleanRole)) {
+      return res.status(400).json({
+        message: `Built-in role "${cleanRole}" cannot be deleted.`,
+        code: "BUILTIN_ROLE_PROTECTED",
+      });
+    }
+
+    const settings = await getSystemSettings();
+    const roleMap = getRolePermissionsMap(settings.rolePermissions);
+    if (!roleMap[cleanRole]) {
+      return res.status(404).json({ message: "Role not found" });
+    }
+    delete roleMap[cleanRole];
+    settings.rolePermissions = roleMap;
+    settings.markModified("rolePermissions");
+    await settings.save();
+
+    await User.updateMany({ role: cleanRole }, { $set: { role: "student" } });
+
+    res.json({
+      rolePermissions: getRolePermissionsMap(settings.rolePermissions),
+    });
+  } catch (err) {
+    res.status(500).json({ message: "Failed to delete role" });
+  }
+};
+
+const listMentorAssignments = async (req, res) => {
+  try {
+    const assignments = await MentorAssignment.find()
+      .populate("mentorId", "name email role")
+      .populate("studentId", "name email role")
+      .sort({ createdAt: -1 });
+    res.json({ assignments });
+  } catch (err) {
+    res.status(500).json({ message: "Failed to load mentor assignments" });
+  }
+};
+
+const createMentorAssignment = async (req, res) => {
+  try {
+    const { mentorId, studentId } = req.body || {};
+    const [mentor, student] = await Promise.all([
+      User.findById(mentorId),
+      User.findById(studentId),
+    ]);
+    if (!mentor || String(mentor.role || "").toLowerCase() !== "mentor") {
+      return res.status(400).json({ message: "Selected mentor user must have role 'mentor'" });
+    }
+    if (!student || String(student.role || "").toLowerCase() !== "student") {
+      return res.status(400).json({ message: "Selected student user must have role 'student'" });
+    }
+
+    const assignment = await MentorAssignment.findOneAndUpdate(
+      { mentorId, studentId },
+      { $setOnInsert: { mentorId, studentId, assignedBy: req.userId } },
+      { upsert: true, new: true },
+    )
+      .populate("mentorId", "name email role")
+      .populate("studentId", "name email role");
+
+    await recordAuditLog({
+      actorId: req.user._id,
+      actorEmail: req.user.email,
+      actorRole: req.userRole,
+      category: "ADMIN",
+      action: "MENTOR_STUDENT_ASSIGNED",
+      targetId: `${mentorId}:${studentId}`,
+    });
+
+    res.status(201).json({ assignment });
+  } catch (err) {
+    res.status(500).json({ message: "Failed to assign mentor" });
+  }
+};
+
+const removeMentorAssignment = async (req, res) => {
+  try {
+    await MentorAssignment.findByIdAndDelete(req.params.id);
+    res.json({ message: "Assignment removed" });
+  } catch (err) {
+    res.status(500).json({ message: "Failed to remove assignment" });
+  }
+};
+
+const listCompanyProfilesAdmin = async (req, res) => {
+  try {
+    const count = await CompanyProfile.countDocuments();
+    if (count === 0) {
+      await CompanyProfile.insertMany(
+        Object.values(COMPANY_PROFILES).map((p) => ({ ...p, isActive: true })),
+        { ordered: false },
+      ).catch(() => {});
+    }
+    const companies = await CompanyProfile.find().sort({ name: 1 });
+    res.json({ companies });
+  } catch (err) {
+    res.status(500).json({ message: "Failed to load company profiles" });
+  }
+};
+
+const createCompanyProfileAdmin = async (req, res) => {
+  try {
+    const {
+      name,
+      type,
+      defaultDifficulty,
+      passingBar,
+      style,
+      questionPatterns,
+      evaluationCriteria,
+      isActive = true,
+    } = req.body;
+    const id = String(name).trim();
+    const company = await CompanyProfile.create({
+      id,
+      name: id,
+      type,
+      defaultDifficulty,
+      passingBar,
+      style,
+      questionPatterns,
+      evaluationCriteria,
+      isActive,
+    });
+    res.status(201).json({ company });
+  } catch (err) {
+    if (err.code === 11000) {
+      return res.status(409).json({ message: "Company profile already exists" });
+    }
+    res.status(500).json({ message: "Failed to create company profile" });
+  }
+};
+
+const updateCompanyProfileAdmin = async (req, res) => {
+  try {
+    const company = await CompanyProfile.findByIdAndUpdate(
+      req.params.id,
+      { $set: req.body },
+      { new: true, runValidators: true },
+    );
+    if (!company) {
+      return res.status(404).json({ message: "Company profile not found" });
+    }
+    res.json({ company });
+  } catch (err) {
+    res.status(500).json({ message: "Failed to update company profile" });
+  }
+};
+
+const deleteCompanyProfileAdmin = async (req, res) => {
+  try {
+    await CompanyProfile.findByIdAndDelete(req.params.id);
+    res.json({ message: "Company profile deleted" });
+  } catch (err) {
+    res.status(500).json({ message: "Failed to delete company profile" });
   }
 };
 
@@ -337,4 +523,12 @@ module.exports = {
   getAdminSettings,
   updateAdminSettings,
   upsertRolePermissions,
+  deleteRole,
+  listMentorAssignments,
+  createMentorAssignment,
+  removeMentorAssignment,
+  listCompanyProfilesAdmin,
+  createCompanyProfileAdmin,
+  updateCompanyProfileAdmin,
+  deleteCompanyProfileAdmin,
 };

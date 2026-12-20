@@ -1,4 +1,3 @@
-const TOKEN_KEY = "token";
 const USER_KEY = "user";
 
 export interface PasswordPolicyStatus {
@@ -22,19 +21,6 @@ export interface StoredUser {
   passwordPolicyStatus?: PasswordPolicyStatus;
 }
 
-export const getToken = (): string | null => {
-  if (typeof window === "undefined") return null;
-  return localStorage.getItem(TOKEN_KEY);
-};
-
-export const setToken = (token: string): void => {
-  localStorage.setItem(TOKEN_KEY, token);
-};
-
-export const removeToken = (): void => {
-  localStorage.removeItem(TOKEN_KEY);
-};
-
 export const getStoredUser = (): StoredUser | null => {
   if (typeof window === "undefined") return null;
   try {
@@ -54,11 +40,8 @@ export const removeStoredUser = (): void => {
 };
 
 export const clearAuth = (): void => {
-  removeToken();
   removeStoredUser();
 };
-
-export const isAuthenticated = (): boolean => !!getToken();
 
 export const hasPermission = (
   user: StoredUser | null,
@@ -91,7 +74,10 @@ export const getDefaultRouteForUser = (user: StoredUser | null): string => {
   if (hasPermission(user, "admin:users_manage") || user.role === "admin") {
     return "/admin";
   }
-  if (hasPermission(user, "mentor:feedback_write") || user.role === "mentor") {
+  if (
+    hasAnyPermission(user, ["mentor:students_read", "mentor:feedback_write"]) ||
+    user.role === "mentor"
+  ) {
     return "/mentor";
   }
   return "/dashboard";

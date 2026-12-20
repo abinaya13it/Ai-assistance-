@@ -1,5 +1,6 @@
 const mongoose = require("mongoose");
 const bcrypt = require("bcryptjs");
+const { DEFAULT_ROLE_PERMISSIONS } = require("../config/rbac.js");
 
 const LoginHistorySchema = new mongoose.Schema(
   {
@@ -46,6 +47,22 @@ const userSchema = new mongoose.Schema({
     default: "student",
     lowercase: true,
     trim: true,
+    validate: {
+      validator: async function (val) {
+        const normalized = String(val || "").trim().toLowerCase();
+        if (DEFAULT_ROLE_PERMISSIONS[normalized]) return true;
+        try {
+          const settings = await mongoose
+            .model("SystemSettings")
+            .findOne({ key: "global" })
+            .select("rolePermissions");
+          return Boolean(settings?.rolePermissions && settings.rolePermissions[normalized]);
+        } catch {
+          return false;
+        }
+      },
+      message: (props) => `Role "${props.value}" does not exist in role map.`,
+    },
   },
   customPermissions: { type: [String], default: [] },
   deniedPermissions: { type: [String], default: [] },

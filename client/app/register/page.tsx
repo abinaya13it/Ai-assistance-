@@ -64,7 +64,7 @@ export default function RegisterPage() {
           </div>
         </div>
 
-        <Card className="p-8 border border-border/50 shadow-lg">
+        <Card className="p-5 sm:p-8 border border-border/50 shadow-lg">
           {verificationInfo ? (
             <div className="space-y-4 text-center">
               <div className="text-4xl">📧</div>

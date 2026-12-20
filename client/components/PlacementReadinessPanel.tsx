@@ -104,6 +104,13 @@ const categoryBadgeStyle: Record<ReadinessCategory, string> = {
     "bg-orange-500/10 text-orange-600 dark:text-orange-400 border-orange-500/30",
 };
 
+function getApiErr(err: unknown, fallback: string) {
+  return (
+    (err as { response?: { data?: { message?: string } } })?.response?.data
+      ?.message || fallback
+  );
+}
+
 export function PlacementReadinessPanel({
   onStartInterview,
 }: {
@@ -133,32 +140,33 @@ export function PlacementReadinessPanel({
   // Skill Assessment state
   const [quizLoading, setQuizLoading] = useState(false);
   const [quizSubmitting, setQuizSubmitting] = useState(false);
-  const [quizToken, setQuizToken] = useState<string | null>(null);
+  const [quizId, setQuizId] = useState<string | null>(null);
   const [quizQuestions, setQuizQuestions] = useState<QuizQuestion[]>([]);
   const [quizAnswers, setQuizAnswers] = useState<Record<string, number>>({});
 
-  const loadReadiness = async () => {
-    try {
-      setLoading(true);
-      setError(null);
-      const { data } = await axiosInstance.get("/api/placement/readiness");
-      setCandidateType(data.candidateType || "fresher");
-      setTargetDomain(data.targetDomain || "General");
-      setHasResume(Boolean(data.hasResumeAnalysis));
-      if (data.scoringRules) setRules(data.scoringRules);
-      if (data.report) setReport(data.report);
-      setHistory(data.history || []);
-    } catch (err: any) {
-      setError(
-        err?.response?.data?.message || "Failed to load placement readiness.",
-      );
-    } finally {
-      setLoading(false);
-    }
-  };
-
   useEffect(() => {
-    void loadReadiness();
+    let active = true;
+    axiosInstance
+      .get("/api/placement/readiness")
+      .then(({ data }) => {
+        if (!active) return;
+        setCandidateType(data.candidateType || "fresher");
+        setTargetDomain(data.targetDomain || "General");
+        setHasResume(Boolean(data.hasResumeAnalysis));
+        if (data.scoringRules) setRules(data.scoringRules);
+        if (data.report) setReport(data.report);
+        setHistory(data.history || []);
+      })
+      .catch((err: unknown) => {
+        if (!active) return;
+        setError(getApiErr(err, "Failed to load placement readiness."));
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
   }, []);
 
   const handleEvaluate = async (
@@ -175,10 +183,8 @@ export function PlacementReadinessPanel({
       if (data.report) setReport(data.report);
       if (data.scoringRules) setRules(data.scoringRules);
       if (data.history) setHistory(data.history);
-    } catch (err: any) {
-      setError(
-        err?.response?.data?.message || "Failed to generate readiness roadmap.",
-      );
+    } catch (err: unknown) {
+      setError(getApiErr(err, "Failed to generate readiness roadmap."));
     } finally {
       setEvaluating(false);
     }
@@ -195,8 +201,8 @@ export function PlacementReadinessPanel({
       });
       await handleEvaluate(candidateType, targetDomain);
       setShowRules(false);
-    } catch (err: any) {
-      setError(err?.response?.data?.message || "Failed to save scoring rules.");
+    } catch (err: unknown) {
+      setError(getApiErr(err, "Failed to save scoring rules."));
     } finally {
       setSavingRules(false);
     }
@@ -210,36 +216,32 @@ export function PlacementReadinessPanel({
         "/api/placement/skill-assessment/questions",
         { domain: targetDomain },
       );
-      setQuizToken(data.quizToken);
+      setQuizId(data.quizId);
       setQuizQuestions(data.questions || []);
       setQuizAnswers({});
-    } catch (err: any) {
-      setError(
-        err?.response?.data?.message || "Failed to start skill assessment.",
-      );
+    } catch (err: unknown) {
+      setError(getApiErr(err, "Failed to start skill assessment."));
     } finally {
       setQuizLoading(false);
     }
   };
 
   const handleSubmitQuiz = async () => {
-    if (!quizToken) return;
+    if (!quizId) return;
     try {
       setQuizSubmitting(true);
       setError(null);
       const { data } = await axiosInstance.post(
         "/api/placement/skill-assessment/submit",
-        { quizToken, answers: quizAnswers },
+        { quizId, answers: quizAnswers },
       );
-      setQuizToken(null);
+      setQuizId(null);
       setQuizQuestions([]);
       setQuizAnswers({});
       if (data.report) setReport(data.report);
       if (data.history) setHistory(data.history);
-    } catch (err: any) {
-      setError(
-        err?.response?.data?.message || "Failed to submit skill assessment.",
-      );
+    } catch (err: unknown) {
+      setError(getApiErr(err, "Failed to submit skill assessment."));
     } finally {
       setQuizSubmitting(false);
     }
@@ -596,7 +598,7 @@ export function PlacementReadinessPanel({
                     variant="ghost"
                     onClick={() => {
                       setQuizQuestions([]);
-                      setQuizToken(null);
+                      setQuizId(null);
                     }}
                   >
                     Cancel

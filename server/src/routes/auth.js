@@ -1,4 +1,5 @@
 const express = require("express");
+const { rateLimit } = require("express-rate-limit");
 const {
   register,
   verifyEmail,
@@ -17,16 +18,50 @@ const {
 } = require("../controllers/authcontroller.js");
 const { protect, requirePermission } = require("../middleware/auth.js");
 const { PERMISSIONS } = require("../config/rbac.js");
+const { validate, schemas } = require("../middleware/validate.js");
 
 const router = express.Router();
 
-router.post("/register", register);
-router.post("/verify-email", verifyEmail);
+const isTestEnv = process.env.NODE_ENV === "test";
+
+const strictAuthLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: isTestEnv ? 1000 : 15,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    message: "Too many authentication requests. Please try again later.",
+    code: "RATE_LIMITED",
+  },
+});
+
+router.post(
+  "/register",
+  strictAuthLimiter,
+  validate(schemas.register),
+  register,
+);
+router.post("/verify-email", validate(schemas.verifyEmail), verifyEmail);
 router.get("/verify-email", verifyEmail);
-router.post("/resend-verification", resendVerification);
-router.post("/login", login);
-router.post("/forgot-password", forgotPassword);
-router.post("/reset-password", resetPassword);
+router.post(
+  "/resend-verification",
+  strictAuthLimiter,
+  validate(schemas.emailOnly),
+  resendVerification,
+);
+router.post("/login", strictAuthLimiter, validate(schemas.login), login);
+router.post(
+  "/forgot-password",
+  strictAuthLimiter,
+  validate(schemas.emailOnly),
+  forgotPassword,
+);
+router.post(
+  "/reset-password",
+  strictAuthLimiter,
+  validate(schemas.resetPassword),
+  resetPassword,
+);
 
 router.post("/logout", protect, logout);
 router.get("/me", protect, getMe);
@@ -35,6 +70,7 @@ router.post(
   "/change-password",
   protect,
   requirePermission(PERMISSIONS.SECURITY_MANAGE_OWN),
+  validate(schemas.changePassword),
   changePassword,
 );
 router.get(

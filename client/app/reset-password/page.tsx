@@ -49,7 +49,7 @@ function ResetPasswordInner() {
 
   return (
     <div className="min-h-screen flex items-center justify-center bg-background px-4">
-      <Card className="max-w-md w-full p-8 border border-border/60 space-y-4">
+      <Card className="max-w-md w-full p-5 sm:p-8 border border-border/60 space-y-4">
         <div className="text-center">
           <div className="text-3xl mb-2">🛡️</div>
           <h1 className="text-2xl font-bold text-foreground">Set New Password</h1>

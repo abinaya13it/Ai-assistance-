@@ -61,7 +61,7 @@ function VerifyEmailInner() {
 
   return (
     <div className="min-h-screen flex items-center justify-center bg-background px-4">
-      <Card className="max-w-md w-full p-8 border border-border/60 space-y-4 text-center">
+      <Card className="max-w-md w-full p-5 sm:p-8 border border-border/60 space-y-4 text-center">
         <div className="text-4xl">
           {status === "success" ? "✅" : status === "error" ? "⚠️" : "📧"}
         </div>

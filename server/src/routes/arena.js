@@ -11,6 +11,7 @@ const {
 } = require("../controllers/arenacontroller.js");
 const { protect, requirePermission } = require("../middleware/auth.js");
 const { PERMISSIONS } = require("../config/rbac.js");
+const { validate, schemas } = require("../middleware/validate.js");
 
 const router = express.Router();
 
@@ -29,6 +30,7 @@ router.get(
 router.post(
   "/challenges/:id/submit",
   requirePermission(PERMISSIONS.ARENA_PLAY),
+  validate(schemas.submitChallenge),
   submitChallengeAttempt,
 );
 router.get(
@@ -46,6 +48,7 @@ router.get(
 router.post(
   "/admin/challenges",
   requirePermission(PERMISSIONS.ARENA_MANAGE),
+  validate(schemas.createChallenge),
   createCustomChallenge,
 );
 router.patch(

@@ -7,6 +7,7 @@ const {
 } = require("../controllers/mentorcontroller.js");
 const { protect, requirePermission } = require("../middleware/auth.js");
 const { PERMISSIONS } = require("../config/rbac.js");
+const { validate, schemas } = require("../middleware/validate.js");
 
 const router = express.Router();
 
@@ -19,17 +20,18 @@ router.get(
 );
 router.get(
   "/students",
-  requirePermission(PERMISSIONS.PLACEMENT_READ_ALL, PERMISSIONS.INTERVIEW_READ_ALL),
+  requirePermission(PERMISSIONS.MENTOR_STUDENTS_READ),
   listStudentsForMentor,
 );
 router.get(
   "/students/:studentId",
-  requirePermission(PERMISSIONS.PLACEMENT_READ_ALL, PERMISSIONS.INTERVIEW_READ_ALL),
+  requirePermission(PERMISSIONS.MENTOR_STUDENTS_READ),
   getStudentDetailsForMentor,
 );
 router.post(
   "/feedback",
   requirePermission(PERMISSIONS.MENTOR_FEEDBACK_WRITE),
+  validate(schemas.mentorFeedback),
   submitMentorFeedback,
 );
 

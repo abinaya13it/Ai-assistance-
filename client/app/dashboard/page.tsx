@@ -123,10 +123,13 @@ function ResumePanel({
       );
       setAnalysis(data.analysis);
       setStep("results");
-    } catch (error: any) {
+    } catch (err: unknown) {
+      const respErr = err as {
+        response?: { data?: { message?: string; error?: string } };
+      };
       setError(
-        error?.response?.data?.message ||
-          error?.response?.data?.error ||
+        respErr?.response?.data?.message ||
+          respErr?.response?.data?.error ||
           "Failed to analyze resume.",
       );
       setStep("upload");
@@ -140,12 +143,6 @@ function ResumePanel({
     setError(null);
     setStep("upload");
   };
-  const levelColor = (l: string) =>
-    l === "Senior"
-      ? "text-purple-500"
-      : l === "Mid"
-        ? "text-blue-500"
-        : "text-green-500";
 
   return (
     <Card className="border border-border/50 overflow-hidden">
@@ -464,7 +461,7 @@ function ResumePanel({
     </Card>
   );
 }
-const page = () => {
+function DashboardPage() {
   const router = useRouter();
   const { isLoggedIn, isLoading: authLoading, user } = useAuth();
   const [interviews, setIntervies] = useState<Interview[]>([]);
@@ -473,6 +470,7 @@ const page = () => {
   const [hoveredDomain, setHoveredDomain] = useState<string | null>(null);
   const [companies, setCompanies] = useState<CompanyProfile[]>([]);
   const [selectedCompany, setSelectedCompany] = useState<string>("");
+  const [selectedQuestionCount, setSelectedQuestionCount] = useState<5 | 8 | 10>(5);
   const [mentorFeedback, setMentorFeedback] = useState<MentorFeedbackItem[]>([]);
   const [filterDomain, setFilterDomain] = useState<string>("All");
   const [activeTab, setActiveTab] = useState<
@@ -480,43 +478,42 @@ const page = () => {
   >("history");
 
   useEffect(() => {
-    if (isLoggedIn) {
-      fetchInterviews();
-      fetchCompanies();
-      if (hasPermission(user, "mentor:feedback_read")) {
-        fetchMentorFeedback();
+    if (!isLoggedIn) return;
+    let active = true;
+    const init = async () => {
+      try {
+        const [ivRes, coRes] = await Promise.all([
+          axiosInstance.get("/api/interviews"),
+          axiosInstance.get("/api/interviews/companies"),
+        ]);
+        if (!active) return;
+        setIntervies(ivRes.data.interviews || []);
+        setCompanies(coRes.data.companies || []);
+        if (hasPermission(user, "mentor:feedback_read")) {
+          const fbRes = await axiosInstance.get("/api/mentor/my-feedback");
+          if (active) setMentorFeedback(fbRes.data.feedback || []);
+        }
+      } catch (error) {
+        console.error("Failed to fetch dashboard data:", error);
+      } finally {
+        if (active) setDataLoading(false);
       }
-    }
+    };
+    void init();
+    return () => {
+      active = false;
+    };
   }, [isLoggedIn, user]);
-  const fetchInterviews = async () => {
-    try {
-      setDataLoading(true);
-      const { data } = await axiosInstance.get("/api/interviews");
-      setIntervies(data.interviews || []);
-    } catch (error) {
-      console.error("Failed to fetch interviews:", error);
-    } finally {
-      setDataLoading(false);
-    }
-  };
-  const fetchCompanies = async () => {
-    try {
-      const { data } = await axiosInstance.get("/api/interviews/companies");
-      setCompanies(data.companies || []);
-    } catch (error) {
-      console.error("Failed to fetch company profiles:", error);
-    }
-  };
-  const fetchMentorFeedback = async () => {
-    try {
-      const { data } = await axiosInstance.get("/api/mentor/my-feedback");
-      setMentorFeedback(data.feedback || []);
-    } catch (error) {
-      console.error("Failed to fetch mentor feedback:", error);
-    }
-  };
-  const handleSelectDomain = (domain: string, company?: string | null) => {
-    const params = new URLSearchParams({ domain });
+
+  const handleSelectDomain = (
+    domain: string,
+    company?: string | null,
+    questions = selectedQuestionCount,
+  ) => {
+    const params = new URLSearchParams({
+      domain,
+      questions: String(questions),
+    });
     if (company) params.set("company", company);
     router.push(`/interview?${params.toString()}`);
   };
@@ -610,11 +607,11 @@ const page = () => {
               sub: "Total invested",
               icon: "⏱",
             },
-          ].map((stat, i) => (
+          ].map((stat: { label: string; value: string; sub: string; icon: string; accent?: boolean }, i) => (
             <Card
               key={i}
               className={`p-5 border ${
-                (stat as any).accent
+                stat.accent
                   ? "border-primary/30 bg-primary/[0.03]"
                   : "border-border/50"
               } hover:border-primary/40 transition-colors`}
@@ -627,7 +624,7 @@ const page = () => {
               </div>
               <p
                 className={`text-2xl font-black mb-0.5 ${
-                  (stat as any).accent
+                  stat.accent
                     ? "bg-gradient-to-r from-primary to-accent bg-clip-text text-transparent"
                     : "text-foreground"
                 }`}
@@ -752,7 +749,7 @@ const page = () => {
               ) : filtered.length === 0 ? (
                 <Card className="p-8 text-center border border-border/50">
                   <p className="text-muted-foreground text-sm">
-                    No sessions for "{filterDomain}"
+                    No sessions for &quot;{filterDomain}&quot;
                   </p>
                 </Card>
               ) : (
@@ -981,6 +978,28 @@ const page = () => {
               </div>
             )}
 
+            <div className="mb-5">
+              <p className="text-xs font-bold text-foreground mb-2">
+                ❓ Number of Questions
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {([5, 8, 10] as const).map((cnt) => (
+                  <button
+                    key={cnt}
+                    type="button"
+                    onClick={() => setSelectedQuestionCount(cnt)}
+                    className={`text-xs px-3 py-1.5 rounded-full border font-medium transition-all ${
+                      selectedQuestionCount === cnt
+                        ? "bg-primary text-primary-foreground border-primary"
+                        : "border-border/60 text-muted-foreground hover:border-primary/40"
+                    }`}
+                  >
+                    {cnt} Questions
+                  </button>
+                ))}
+              </div>
+            </div>
+
             <p className="text-xs font-bold text-foreground mb-2.5">
               🎯 Pick a Domain
             </p>
@@ -1087,4 +1106,4 @@ function MiniSparkline({ scores }: { scores: number[] }) {
     </svg>
   );
 }
-export default page;
+export default DashboardPage;

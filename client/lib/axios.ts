@@ -2,24 +2,12 @@ import axios from "axios";
 
 const axiosInstance = axios.create({
   baseURL: process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000",
+  withCredentials: true,
   headers: {
     "Content-Type": "application/json",
   },
   timeout: 15000,
 });
-
-axiosInstance.interceptors.request.use(
-  (config) => {
-    if (typeof window !== "undefined") {
-      const token = localStorage.getItem("token");
-      if (token) {
-        config.headers.Authorization = `Bearer ${token}`;
-      }
-    }
-    return config;
-  },
-  (error) => Promise.reject(error),
-);
 
 axiosInstance.interceptors.response.use(
   (response) => response,
@@ -37,7 +25,6 @@ axiosInstance.interceptors.response.use(
       reqUrl.includes("/api/auth/change-password");
 
     if (status === 401 && !isPublicAuthCall && typeof window !== "undefined") {
-      localStorage.removeItem("token");
       localStorage.removeItem("user");
       const reason = code === "SESSION_REVOKED" ? "?reason=session_revoked" : "";
       if (!window.location.pathname.startsWith("/login")) {
@@ -46,10 +33,15 @@ axiosInstance.interceptors.response.use(
     }
 
     if (status === 403 && code === "ACCOUNT_SUSPENDED" && typeof window !== "undefined") {
-      localStorage.removeItem("token");
       localStorage.removeItem("user");
       if (!window.location.pathname.startsWith("/login")) {
         window.location.href = "/login?reason=suspended";
+      }
+    }
+
+    if (status === 403 && code === "PASSWORD_EXPIRED" && typeof window !== "undefined") {
+      if (!window.location.pathname.startsWith("/security")) {
+        window.location.href = "/security?policy=expired";
       }
     }
 
