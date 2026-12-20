@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useRouter } from "next/navigation";
@@ -24,6 +25,7 @@ export default function Home() {
     const timer = setInterval(() => {
       setActiveTab((prev) => (prev + 1) % 3);
     }, 4000);
+
     return () => clearInterval(timer);
   }, []);
 
@@ -199,6 +201,7 @@ export default function Home() {
 
   return (
     <div className="min-h-screen bg-background">
+
       {/* Hero Section */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 md:py-24">
         <div className="text-center space-y-8">
@@ -208,6 +211,7 @@ export default function Home() {
                 ✨ AI-Powered Interview Platform
               </div>
             </div>
+
             <h1 className="text-5xl md:text-7xl font-bold text-foreground leading-tight">
               Master Your{" "}
               <span className="bg-gradient-to-r from-primary to-accent bg-clip-text text-transparent">
@@ -215,11 +219,13 @@ export default function Home() {
               </span>
             </h1>
           </div>
+
           <p className="text-lg md:text-xl text-muted-foreground max-w-3xl mx-auto leading-relaxed">
             Practice with AI-powered mock interviews tailored to your domain.
             Get instant intelligent feedback and watch your confidence grow with
             every session.
           </p>
+
           <div className="flex flex-col sm:flex-row gap-4 justify-center pt-4">
             <Button
               size="lg"
@@ -228,6 +234,7 @@ export default function Home() {
             >
               Start Free Practice
             </Button>
+
             <Button
               size="lg"
               variant="outline"
@@ -248,9 +255,18 @@ export default function Home() {
               label: "8+ Domains",
               value: "JavaScript, React, Python, and more",
             },
-            { label: "AI Powered", value: "Groq LLM for intelligent feedback" },
-            { label: "24/7 Available", value: "Practice anytime, anywhere" },
-            { label: "Instant Scoring", value: "Get results in seconds" },
+            {
+              label: "AI Powered",
+              value: "Groq LLM for intelligent feedback",
+            },
+            {
+              label: "24/7 Available",
+              value: "Practice anytime, anywhere",
+            },
+            {
+              label: "Instant Scoring",
+              value: "Get results in seconds",
+            },
           ].map((stat, i) => (
             <Card
               key={i}
@@ -267,20 +283,23 @@ export default function Home() {
         </div>
       </section>
 
-      {/* How Mock Interviews Help You — Problem/Solution */}
+      {/* How Mock Interviews Help You */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16 md:py-24">
         <div className="text-center mb-16">
           <div className="inline-block text-sm font-semibold text-primary bg-primary/10 px-4 py-2 rounded-full mb-4">
             Why Mock Interviews Work
           </div>
+
           <h2 className="text-4xl md:text-5xl font-bold text-foreground mb-4">
             Real Problems. Real Solutions.
           </h2>
+
           <p className="text-lg text-muted-foreground max-w-2xl mx-auto">
             Most candidates fail not because they lack knowledge — but because
-            they&apos;ve never practiced translating that knowledge under pressure.
+            they've never practiced translating that knowledge under pressure.
           </p>
         </div>
+
         <div className="grid md:grid-cols-2 gap-6">
           {mockInterviewBenefits.map((item, index) => (
             <Card
@@ -289,19 +308,24 @@ export default function Home() {
             >
               <div className="flex items-start gap-4">
                 <div className="text-4xl flex-shrink-0">{item.emoji}</div>
+
                 <div>
                   <p className="text-sm font-medium text-destructive/80 mb-1">
                     The Problem
                   </p>
+
                   <p className="font-semibold text-foreground text-lg mb-3">
                     {item.problem}
                   </p>
+
                   <p className="text-sm font-medium text-primary mb-1">
                     How We Fix It
                   </p>
+
                   <p className="text-muted-foreground text-sm leading-relaxed mb-3">
                     {item.solution}
                   </p>
+
                   <div className="inline-block bg-primary/10 text-primary text-xs font-semibold px-3 py-1 rounded-full">
                     📈 {item.stat}
                   </div>
@@ -318,27 +342,35 @@ export default function Home() {
           <div className="inline-block text-sm font-semibold text-primary bg-primary/10 px-4 py-2 rounded-full mb-4">
             Under the Hood
           </div>
+
           <h2 className="text-4xl md:text-5xl font-bold text-foreground mb-4">
             How Our AI Actually Works
           </h2>
+
           <p className="text-lg text-muted-foreground max-w-2xl mx-auto">
             Not a quiz engine. Not keyword-matching. A genuine AI interviewer
             that thinks, listens, and responds like a senior engineer would.
           </p>
         </div>
+
         <div className="grid md:grid-cols-2 gap-8">
           {aiCapabilities.map((cap, index) => (
             <div key={index} className="flex gap-5 items-start">
-              <div className="text-4xl flex-shrink-0 mt-1">{cap.icon}</div>
+              <div className="text-4xl flex-shrink-0 mt-1">
+                {cap.icon}
+              </div>
+
               <div>
                 <div className="flex items-center gap-3 mb-2">
                   <h3 className="text-xl font-semibold text-foreground">
                     {cap.title}
                   </h3>
+
                   <span className="text-xs bg-accent/10 text-accent font-medium px-2 py-0.5 rounded-full">
                     {cap.highlight}
                   </span>
                 </div>
+
                 <p className="text-muted-foreground leading-relaxed">
                   {cap.description}
                 </p>
@@ -352,6 +384,7 @@ export default function Home() {
           <p className="text-center text-sm font-semibold text-muted-foreground uppercase tracking-widest mb-8">
             AI Interview Flow
           </p>
+
           <div className="flex flex-wrap justify-center items-center gap-3 text-sm">
             {[
               { label: "Your Answer", icon: "🗣️" },
@@ -366,12 +399,16 @@ export default function Home() {
                   <div className="w-12 h-12 rounded-xl bg-primary/10 flex items-center justify-center text-xl mb-1">
                     {step.icon}
                   </div>
+
                   <p className="text-xs text-muted-foreground font-medium text-center w-16">
                     {step.label}
                   </p>
                 </div>
+
                 {i < 5 && (
-                  <div className="text-primary text-lg font-light pb-5">→</div>
+                  <div className="text-primary text-lg font-light pb-5">
+                    →
+                  </div>
                 )}
               </div>
             ))}
@@ -385,24 +422,29 @@ export default function Home() {
           <h2 className="text-4xl md:text-5xl font-bold text-foreground mb-4">
             AI Mock Interviews vs Traditional Prep
           </h2>
+
           <p className="text-lg text-muted-foreground">
             See why thousands are switching to AI-first practice
           </p>
         </div>
+
         <div className="max-w-2xl mx-auto">
           <div className="grid grid-cols-3 gap-4 mb-4 text-center">
             <div />
+
             <div className="bg-primary/10 rounded-xl p-3">
               <p className="text-primary font-bold text-sm">
                 🤖 AI Mock Interview
               </p>
             </div>
+
             <div className="border border-border rounded-xl p-3">
               <p className="text-muted-foreground font-semibold text-sm">
                 👥 Traditional Prep
               </p>
             </div>
           </div>
+
           <div className="space-y-2">
             {comparisonPoints.map((point, i) => (
               <div
@@ -412,16 +454,22 @@ export default function Home() {
                 <p className="text-sm text-foreground font-medium">
                   {point.label}
                 </p>
+
                 <div className="flex justify-center">
                   <span
-                    className={`text-xl ${point.ai ? "text-green-500" : "text-red-400"}`}
+                    className={`text-xl ${
+                      point.ai ? "text-green-500" : "text-red-400"
+                    }`}
                   >
                     {point.ai ? "✓" : "✗"}
                   </span>
                 </div>
+
                 <div className="flex justify-center">
                   <span
-                    className={`text-xl ${point.traditional ? "text-green-500" : "text-red-400"}`}
+                    className={`text-xl ${
+                      point.traditional ? "text-green-500" : "text-red-400"
+                    }`}
                   >
                     {point.traditional ? "✓" : "✗"}
                   </span>
@@ -433,15 +481,20 @@ export default function Home() {
       </section>
 
       {/* Features Section */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16 md:py-24">
+      <section
+        id="features"
+        className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16 md:py-24 scroll-mt-24"
+      >
         <div className="text-center mb-16">
           <h2 className="text-4xl md:text-5xl font-bold text-foreground mb-4">
             Everything You Need to Succeed
           </h2>
+
           <p className="text-lg text-muted-foreground max-w-2xl mx-auto">
             Comprehensive features designed to make you interview-ready
           </p>
         </div>
+
         <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-8">
           {features.map((feature, index) => (
             <Card
@@ -451,9 +504,11 @@ export default function Home() {
               <div className="text-4xl mb-4 group-hover:scale-110 transition-transform">
                 {feature.icon}
               </div>
+
               <h3 className="text-xl font-semibold mb-3 text-foreground">
                 {feature.title}
               </h3>
+
               <p className="text-muted-foreground leading-relaxed">
                 {feature.description}
               </p>
@@ -468,30 +523,37 @@ export default function Home() {
           <div className="inline-block text-sm font-semibold text-primary bg-primary/10 px-4 py-2 rounded-full mb-4">
             See It In Action
           </div>
+
           <h2 className="text-4xl md:text-5xl font-bold text-foreground mb-4">
             What AI Feedback Looks Like
           </h2>
+
           <p className="text-lg text-muted-foreground">
             Detailed, actionable, and instantly generated
           </p>
         </div>
+
         <div className="grid md:grid-cols-2 gap-8 max-w-5xl mx-auto">
           {/* Sample Question */}
           <Card className="p-6 border border-border">
             <div className="flex items-center gap-2 mb-4">
               <div className="w-2 h-2 rounded-full bg-blue-400" />
+
               <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">
                 Interview Question
               </p>
             </div>
+
             <p className="font-semibold text-foreground text-lg mb-4">
               &quot;Explain the difference between `useEffect` and `useLayoutEffect`
               in React. When would you use each?&quot;
             </p>
+
             <div className="bg-muted/30 rounded-lg p-4">
               <p className="text-xs font-semibold text-muted-foreground mb-2">
                 Your Answer
               </p>
+
               <p className="text-sm text-foreground/80 italic">
                 &quot;useEffect runs after the render is painted to the screen, while
                 useLayoutEffect runs synchronously after all DOM mutations but
@@ -504,45 +566,57 @@ export default function Home() {
           <Card className="p-6 border border-primary/30 bg-primary/[0.02]">
             <div className="flex items-center gap-2 mb-4">
               <div className="w-2 h-2 rounded-full bg-primary animate-pulse" />
+
               <p className="text-xs font-semibold text-primary uppercase tracking-wide">
                 AI Feedback
               </p>
             </div>
+
             <div className="space-y-3">
               <div className="flex items-center justify-between">
                 <p className="text-sm font-medium text-foreground">
                   Overall Score
                 </p>
+
                 <div className="flex items-center gap-2">
                   <div className="w-24 h-2 bg-muted rounded-full overflow-hidden">
                     <div className="h-full w-4/5 bg-gradient-to-r from-primary to-accent rounded-full" />
                   </div>
-                  <span className="text-sm font-bold text-primary">8/10</span>
+
+                  <span className="text-sm font-bold text-primary">
+                    8/10
+                  </span>
                 </div>
               </div>
+
               <div className="border-t border-border pt-3 space-y-2">
                 <p className="text-xs font-semibold text-green-600">
                   ✅ Strengths
                 </p>
+
                 <p className="text-xs text-muted-foreground">
                   Correctly identified the timing difference. Mentioned DOM
                   mutations — shows deeper understanding.
                 </p>
               </div>
+
               <div className="border-t border-border pt-3 space-y-2">
                 <p className="text-xs font-semibold text-amber-600">
                   ⚠️ Improve
                 </p>
+
                 <p className="text-xs text-muted-foreground">
                   Missed the performance implication: useLayoutEffect can cause
-                  visual lag if overused. Didn&apos;t mention accessibility-related
+                  visual lag if overused. Didn't mention accessibility-related
                   animation use cases.
                 </p>
               </div>
+
               <div className="border-t border-border pt-3">
                 <p className="text-xs font-semibold text-blue-600">
                   🔁 Follow-up Question
                 </p>
+
                 <p className="text-xs text-muted-foreground mt-1">
                   &quot;Can overusing useLayoutEffect affect perceived performance?
                   How would you debug it?&quot;
@@ -554,15 +628,20 @@ export default function Home() {
       </section>
 
       {/* Domains Section */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16 md:py-24">
+      <section
+        id="domains"
+        className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16 md:py-24 scroll-mt-24"
+      >
         <div className="text-center mb-12">
           <h2 className="text-4xl md:text-5xl font-bold text-foreground mb-4">
             Practice Across Multiple Domains
           </h2>
+
           <p className="text-lg text-muted-foreground">
             Choose from a variety of interview domains to build expertise
           </p>
         </div>
+
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
           {domains.map((domain, index) => (
             <Card
@@ -578,12 +657,16 @@ export default function Home() {
       </section>
 
       {/* How It Works */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16 md:py-24">
+      <section
+        id="how-it-works"
+        className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16 md:py-24 scroll-mt-24"
+      >
         <div className="text-center mb-12">
           <h2 className="text-4xl md:text-5xl font-bold text-foreground mb-4">
             How It Works
           </h2>
         </div>
+
         <div className="grid md:grid-cols-4 gap-6">
           {[
             {
@@ -612,13 +695,16 @@ export default function Home() {
                 <div className="w-14 h-14 rounded-full bg-gradient-to-br from-primary to-accent flex items-center justify-center text-white font-bold text-lg mb-4">
                   {item.step}
                 </div>
+
                 <h3 className="text-xl font-semibold text-foreground mb-2 text-center">
                   {item.title}
                 </h3>
+
                 <p className="text-muted-foreground text-center text-sm">
                   {item.desc}
                 </p>
               </div>
+
               {i < 3 && (
                 <div className="hidden md:block absolute top-7 left-[60%] w-[80%] h-0.5 bg-gradient-to-r from-primary to-transparent"></div>
               )}
@@ -633,27 +719,38 @@ export default function Home() {
           <div className="inline-block text-sm font-semibold text-primary bg-primary/10 px-4 py-2 rounded-full mb-4">
             Success Stories
           </div>
+
           <h2 className="text-4xl md:text-5xl font-bold text-foreground mb-4">
             Real Results from Real Candidates
           </h2>
         </div>
+
         <div className="grid md:grid-cols-3 gap-6">
           {testimonials.map((t, index) => (
             <Card
               key={index}
-              className={`p-8 border transition-all duration-300 ${activeTab === index ? "border-primary shadow-lg scale-[1.02]" : "border-border"}`}
+              className={`p-8 border transition-all duration-300 ${
+                activeTab === index
+                  ? "border-primary shadow-lg scale-[1.02]"
+                  : "border-border"
+              }`}
             >
               <div className="flex items-center gap-3 mb-4">
                 <div className="w-10 h-10 rounded-full bg-gradient-to-br from-primary to-accent flex items-center justify-center text-white font-bold text-sm flex-shrink-0">
                   {t.avatar}
                 </div>
+
                 <div>
                   <p className="font-semibold text-foreground text-sm">
                     {t.name}
                   </p>
-                  <p className="text-xs text-muted-foreground">{t.role}</p>
+
+                  <p className="text-xs text-muted-foreground">
+                    {t.role}
+                  </p>
                 </div>
               </div>
+
               <div className="flex mb-3">
                 {Array.from({ length: t.rating }).map((_, i) => (
                   <span key={i} className="text-yellow-400 text-sm">
@@ -661,18 +758,22 @@ export default function Home() {
                   </span>
                 ))}
               </div>
+
               <p className="text-muted-foreground text-sm leading-relaxed italic">
                 &quot;{t.text}&quot;
               </p>
             </Card>
           ))}
         </div>
+
         <div className="flex justify-center gap-2 mt-6">
           {testimonials.map((_, i) => (
             <button
               key={i}
               onClick={() => setActiveTab(i)}
-              className={`w-2 h-2 rounded-full transition-all ${activeTab === i ? "bg-primary w-6" : "bg-border"}`}
+              className={`w-2 h-2 rounded-full transition-all ${
+                activeTab === i ? "bg-primary w-6" : "bg-border"
+              }`}
             />
           ))}
         </div>
@@ -684,24 +785,34 @@ export default function Home() {
           <h2 className="text-4xl md:text-5xl font-bold text-foreground mb-4">
             Frequently Asked Questions
           </h2>
+
           <p className="text-lg text-muted-foreground">
             Everything you need to know about our AI interview platform
           </p>
         </div>
+
         <div className="space-y-3">
           {faqs.map((faq, index) => (
             <Card key={index} className="border border-border overflow-hidden">
               <button
-                onClick={() => setActiveFaq(activeFaq === index ? null : index)}
+                onClick={() =>
+                  setActiveFaq(activeFaq === index ? null : index)
+                }
                 className="w-full p-6 text-left flex items-center justify-between hover:bg-muted/30 transition-colors"
               >
-                <p className="font-semibold text-foreground pr-4">{faq.q}</p>
+                <p className="font-semibold text-foreground pr-4">
+                  {faq.q}
+                </p>
+
                 <span
-                  className={`text-primary text-xl flex-shrink-0 transition-transform duration-200 ${activeFaq === index ? "rotate-45" : ""}`}
+                  className={`text-primary text-xl flex-shrink-0 transition-transform duration-200 ${
+                    activeFaq === index ? "rotate-45" : ""
+                  }`}
                 >
                   +
                 </span>
               </button>
+
               {activeFaq === index && (
                 <div className="px-6 pb-6">
                   <p className="text-muted-foreground leading-relaxed">
@@ -720,10 +831,12 @@ export default function Home() {
           <h2 className="text-3xl md:text-5xl font-bold mb-6 text-foreground">
             Ready to Excel in Your Next Interview?
           </h2>
+
           <p className="text-lg text-muted-foreground mb-8 max-w-2xl mx-auto">
             Start practicing now with our AI-powered interview platform. Free to
             use, no credit card required.
           </p>
+
           <div className="flex flex-col sm:flex-row gap-4 justify-center">
             <Button
               size="lg"
@@ -732,6 +845,7 @@ export default function Home() {
             >
               Start Practicing Now
             </Button>
+
             <Button
               size="lg"
               variant="outline"

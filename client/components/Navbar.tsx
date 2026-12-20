@@ -1,3 +1,4 @@
+
 "use client";
 
 import Link from "next/link";
@@ -9,18 +10,53 @@ import { useEffect, useState } from "react";
 
 export function Navbar() {
   const pathname = usePathname();
-  const { isLoggedIn, user, logout, canBootstrapAdmin, bootstrapAdmin } =
-    useAuth();
+
+  const {
+    isLoggedIn,
+    user,
+    logout,
+    canBootstrapAdmin,
+    bootstrapAdmin,
+  } = useAuth();
+
   const [mobileOpen, setMobileOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 12);
+
     window.addEventListener("scroll", onScroll, { passive: true });
+
     return () => window.removeEventListener("scroll", onScroll);
   }, []);
 
   const isActive = (path: string) => pathname === path;
+
+  // Smooth navigation for landing page sections
+  const handleSectionNavigation = (
+    e: React.MouseEvent<HTMLAnchorElement>,
+    href: string,
+  ) => {
+    if (!href.startsWith("/#")) return;
+
+    const id = href.substring(2);
+
+    if (pathname === "/") {
+      const target = document.getElementById(id);
+
+      if (target) {
+        e.preventDefault();
+
+        target.scrollIntoView({
+          behavior: "smooth",
+          block: "start",
+        });
+
+        window.history.replaceState(null, "", `/#${id}`);
+        setMobileOpen(false);
+      }
+    }
+  };
 
   const initial = user?.name?.charAt(0).toUpperCase() ?? "U";
   const firstName = user?.name?.split(" ")[0] ?? "there";
@@ -28,15 +64,21 @@ export function Navbar() {
 
   const navLinks = isLoggedIn
     ? [
-        ...(hasAnyPermission(user, ["interview:create", "placement:read_own"])
+        ...(hasAnyPermission(user, [
+          "interview:create",
+          "placement:read_own",
+        ])
           ? [{ href: "/dashboard", label: "Dashboard", icon: "⚡" }]
           : []),
+
         ...(hasPermission(user, "arena:play")
           ? [{ href: "/arena", label: "Arena", icon: "🏆" }]
           : []),
+
         ...(hasPermission(user, "recruiter:create")
           ? [{ href: "/recruiter", label: "Recruiter", icon: "💼" }]
           : []),
+
         ...(hasAnyPermission(user, [
           "mentor:students_read",
           "mentor:feedback_write",
@@ -44,6 +86,7 @@ export function Navbar() {
         ])
           ? [{ href: "/mentor", label: "Mentor Portal", icon: "🎓" }]
           : []),
+
         ...(hasAnyPermission(user, [
           "admin:users_manage",
           "admin:activity_read",
@@ -51,11 +94,15 @@ export function Navbar() {
         ])
           ? [{ href: "/admin", label: "Admin Console", icon: "🛠️" }]
           : []),
+
         ...(hasPermission(user, "security:manage_own")
           ? [
               {
                 href: "/security",
-                label: alertsCount > 0 ? `Security (${alertsCount})` : "Security",
+                label:
+                  alertsCount > 0
+                    ? `Security (${alertsCount})`
+                    : "Security",
                 icon: "🔐",
               },
             ]
@@ -77,6 +124,8 @@ export function Navbar() {
     >
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex justify-between items-center h-16">
+
+          {/* Logo */}
           <Link
             href="/"
             onClick={() => setMobileOpen(false)}
@@ -84,27 +133,34 @@ export function Navbar() {
           >
             <div className="relative w-9 h-9">
               <div className="absolute inset-0 bg-gradient-to-br from-primary to-accent rounded-xl rotate-6 opacity-40 group-hover:rotate-12 transition-transform duration-300" />
+
               <div className="relative w-9 h-9 bg-gradient-to-br from-primary to-accent rounded-xl flex items-center justify-center shadow-md">
                 <span className="text-white font-black text-sm tracking-tight">
                   AI
                 </span>
               </div>
             </div>
+
             <div className="flex flex-col leading-none">
               <span className="text-base font-black bg-gradient-to-r from-primary to-accent bg-clip-text text-transparent tracking-tight">
                 MockInterview
               </span>
+
               <span className="text-[10px] text-muted-foreground font-medium tracking-widest uppercase">
                 AI Powered
               </span>
             </div>
           </Link>
 
+          {/* Desktop Navigation */}
           <div className="hidden lg:flex items-center gap-1">
             {navLinks.map((link) => (
               <Link
                 key={link.href}
                 href={link.href}
+                onClick={(e) =>
+                  handleSectionNavigation(e, link.href)
+                }
                 className={`relative px-3.5 py-2 text-sm font-medium rounded-full transition-all duration-200 whitespace-nowrap ${
                   isActive(link.href)
                     ? "text-primary bg-primary/10"
@@ -115,13 +171,11 @@ export function Navbar() {
                   <span className="text-xs">{link.icon}</span>
                   {link.label}
                 </span>
-                {isActive(link.href) && (
-                  <span className="absolute bottom-0.5 left-1/2 -translate-x-1/2 w-1 h-1 rounded-full bg-primary" />
-                )}
               </Link>
             ))}
           </div>
 
+          {/* Desktop Authentication */}
           <div className="hidden lg:flex items-center gap-2">
             {isLoggedIn ? (
               <>
@@ -142,11 +196,13 @@ export function Navbar() {
                       {initial}
                     </span>
                   </div>
+
                   <span className="text-sm text-muted-foreground font-medium">
                     <span className="text-foreground font-semibold">
                       {firstName}
                     </span>
                   </span>
+
                   <span className="text-[10px] uppercase font-bold px-2 py-0.5 rounded-full bg-primary/10 text-primary border border-primary/20">
                     {user?.role || "student"}
                   </span>
@@ -173,6 +229,7 @@ export function Navbar() {
                 >
                   Login
                 </Link>
+
                 <Link
                   href="/register"
                   className="px-4 py-2 text-sm rounded-full bg-gradient-to-r from-primary to-accent hover:opacity-90 text-white shadow-md transition-all duration-200 font-semibold"
@@ -183,6 +240,7 @@ export function Navbar() {
             )}
           </div>
 
+          {/* Mobile Menu Button */}
           <button
             type="button"
             onClick={() => setMobileOpen((v) => !v)}
@@ -192,18 +250,27 @@ export function Navbar() {
             aria-controls="mobile-nav-menu"
           >
             <span
-              className={`block h-0.5 w-5 bg-foreground rounded-full transition-all duration-300 origin-center ${mobileOpen ? "rotate-45 translate-y-2" : ""}`}
+              className={`block h-0.5 w-5 bg-foreground rounded-full transition-all duration-300 origin-center ${
+                mobileOpen ? "rotate-45 translate-y-2" : ""
+              }`}
             />
+
             <span
-              className={`block h-0.5 w-5 bg-foreground rounded-full transition-all duration-300 ${mobileOpen ? "opacity-0 scale-x-0" : ""}`}
+              className={`block h-0.5 w-5 bg-foreground rounded-full transition-all duration-300 ${
+                mobileOpen ? "opacity-0 scale-x-0" : ""
+              }`}
             />
+
             <span
-              className={`block h-0.5 w-5 bg-foreground rounded-full transition-all duration-300 origin-center ${mobileOpen ? "-rotate-45 -translate-y-2" : ""}`}
+              className={`block h-0.5 w-5 bg-foreground rounded-full transition-all duration-300 origin-center ${
+                mobileOpen ? "-rotate-45 -translate-y-2" : ""
+              }`}
             />
           </button>
         </div>
       </div>
 
+      {/* Mobile Navigation */}
       <div
         id="mobile-nav-menu"
         className={`lg:hidden overflow-hidden transition-all duration-300 ease-in-out ${
@@ -213,11 +280,14 @@ export function Navbar() {
         }`}
       >
         <div className="bg-background/95 backdrop-blur-xl border-t border-border/50 px-4 py-4 space-y-1">
+
           {navLinks.map((link) => (
             <Link
               key={link.href}
               href={link.href}
-              onClick={() => setMobileOpen(false)}
+              onClick={(e) =>
+                handleSectionNavigation(e, link.href)
+              }
               className={`flex items-center gap-3 px-4 py-3 rounded-xl transition-colors ${
                 isActive(link.href)
                   ? "bg-primary/10 text-primary"
@@ -233,12 +303,14 @@ export function Navbar() {
 
           {isLoggedIn ? (
             <div className="space-y-2">
+
               <div className="flex items-center gap-3 px-4 py-2">
                 <div className="w-9 h-9 rounded-full bg-gradient-to-br from-primary to-accent flex items-center justify-center shrink-0">
                   <span className="text-white text-sm font-black">
                     {initial}
                   </span>
                 </div>
+
                 <div className="min-w-0">
                   <p className="text-sm font-semibold text-foreground truncate">
                     {user?.name ?? "Welcome back"}{" "}
@@ -246,6 +318,7 @@ export function Navbar() {
                       ({user?.role || "student"})
                     </span>
                   </p>
+
                   <p className="text-xs text-muted-foreground truncate">
                     {user?.email ?? ""}
                   </p>
@@ -285,6 +358,7 @@ export function Navbar() {
               >
                 Login
               </Link>
+
               <Link
                 href="/register"
                 onClick={() => setMobileOpen(false)}
