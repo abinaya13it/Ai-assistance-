@@ -1,63 +1,73 @@
-const nodemailer = require("nodemailer");
-
-let cachedTransporter = null;
-
-function isSmtpConfigured() {
-  const host = process.env.SMTP_HOST;
-  const user = process.env.SMTP_USER;
-  const pass = process.env.SMTP_PASS;
-  return Boolean(
-    host &&
-      user &&
-      pass &&
-      !host.includes("example.com") &&
-      !user.includes("your-email") &&
-      !pass.includes("your-app-password"),
-  );
-}
-
-function getTransporter() {
-  if (cachedTransporter) return cachedTransporter;
-  if (!isSmtpConfigured()) return null;
-
-  cachedTransporter = nodemailer.createTransport({
-    host: process.env.SMTP_HOST,
-    port: Number(process.env.SMTP_PORT || 587),
-    secure: Number(process.env.SMTP_PORT) === 465,
-    auth: {
-      user: process.env.SMTP_USER,
-      pass: process.env.SMTP_PASS,
-    },
-  });
-  return cachedTransporter;
-}
 
 async function sendMail({ to, subject, text, html }) {
-  const from = process.env.MAIL_FROM || "MockInterview AI <no-reply@mockinterview.local>";
-  const transporter = getTransporter();
+  const apiKey = process.env.RESEND_API_KEY;
+  const from = process.env.MAIL_FROM;
 
-  if (!transporter) {
-    if (process.env.NODE_ENV !== "test") {
-      console.info(`[Mailer:dev] Skipped SMTP send to ${to} — "${subject}"`);
-    }
-    return { delivered: false, skipped: true };
+  if (!apiKey || !from) {
+    console.error("Resend configuration is missing.");
+    return { delivered: false };
   }
 
   try {
-    await transporter.sendMail({ from, to, subject, text, html });
-    return { delivered: true };
-  } catch (err) {
-    console.error("Mailer send error:", err.message);
-    return { delivered: false, error: err.message };
+    const response = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        from,
+        to: [to],
+        subject,
+        text,
+        html,
+      }),
+      signal: AbortSignal.timeout(15000),
+    });
+
+    const result = await response.json();
+
+    if (!response.ok) {
+      console.error("Resend API error:", result);
+
+      return {
+        delivered: false,
+        error: result.message || "Email sending failed",
+      };
+    }
+
+    console.log("Email accepted by Resend:", result.id);
+
+    return {
+      delivered: true,
+      id: result.id,
+    };
+  } catch (error) {
+    console.error("Mailer error:", error.message);
+
+    return {
+      delivered: false,
+      error: error.message,
+    };
   }
 }
 
 async function sendVerificationEmail(to, verificationUrl) {
   return sendMail({
     to,
-    subject: "Verify your MockInterview AI email address",
-    text: `Verify your account by visiting: ${verificationUrl} (valid for 24 hours).`,
-    html: `<p>Welcome to <strong>MockInterview AI</strong>.</p><p>Verify your email address by clicking <a href="${verificationUrl}">here</a>. This link expires in 24 hours.</p>`,
+    subject: "Verify your MockInterview AI account",
+    text: `Please verify your email using this link: ${verificationUrl}`,
+    html: `
+      <div style="font-family: Arial, sans-serif; padding: 20px;">
+        <h2>Welcome to MockInterview AI!</h2>
+        <p>Please verify your email address.</p>
+        <a href="${verificationUrl}"
+           style="background:#2563eb;color:white;padding:12px 20px;text-decoration:none;border-radius:6px;">
+          Verify Email
+        </a>
+        <p>If you did not create this account, ignore this email.</p>
+      </div>
+    `,
   });
 }
 
@@ -65,8 +75,12 @@ async function sendPasswordResetEmail(to, resetUrl) {
   return sendMail({
     to,
     subject: "Reset your MockInterview AI password",
-    text: `Reset your password using this 15-minute link: ${resetUrl}`,
-    html: `<p>A password reset was requested for your <strong>MockInterview AI</strong> account.</p><p><a href="${resetUrl}">Reset Password</a> (expires in 15 minutes).</p>`,
+    text: `Reset your password using this link: ${resetUrl}`,
+    html: `
+      <h2>Password Reset</h2>
+      <p>Click below to reset your password.</p>
+      <a href="${resetUrl}">Reset Password</a>
+    `,
   });
 }
 
@@ -75,7 +89,7 @@ async function sendSecurityAlertEmail(to, title, message) {
     to,
     subject: `Security Alert: ${title}`,
     text: `${title}\n\n${message}`,
-    html: `<p><strong>${title}</strong></p><p>${message}</p>`,
+    html: `<h2>${title}</h2><p>${message}</p>`,
   });
 }
 
