@@ -12,6 +12,7 @@ import axiosInstance from "@/lib/axios";
 import {
   clearAuth,
   getDefaultRouteForUser,
+  setStoredToken,
   setStoredUser,
   StoredUser,
 } from "@/lib/auth";
@@ -89,6 +90,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           password,
         });
 
+        if (data.token) {
+          setStoredToken(data.token);
+        }
         setStoredUser(data.user);
         setUser(data.user);
 
@@ -126,6 +130,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         }
 
         if (data.user) {
+          if (data.token) {
+            setStoredToken(data.token);
+          }
           setStoredUser(data.user);
           setUser(data.user);
           router.push(getDefaultRouteForUser(data.user));

@@ -1,4 +1,5 @@
 const USER_KEY = "user";
+const TOKEN_KEY = "auth_token";
 
 export interface PasswordPolicyStatus {
   passwordChangedAt: string;
@@ -39,8 +40,28 @@ export const removeStoredUser = (): void => {
   localStorage.removeItem(USER_KEY);
 };
 
+export const getStoredToken = (): string | null => {
+  if (typeof window === "undefined") return null;
+  try {
+    return localStorage.getItem(TOKEN_KEY);
+  } catch {
+    return null;
+  }
+};
+
+export const setStoredToken = (token: string): void => {
+  if (typeof window === "undefined") return;
+  localStorage.setItem(TOKEN_KEY, token);
+};
+
+export const removeStoredToken = (): void => {
+  if (typeof window === "undefined") return;
+  localStorage.removeItem(TOKEN_KEY);
+};
+
 export const clearAuth = (): void => {
   removeStoredUser();
+  removeStoredToken();
 };
 
 export const hasPermission = (

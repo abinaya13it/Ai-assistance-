@@ -1,4 +1,5 @@
 import axios from "axios";
+import { clearAuth, getStoredToken } from "@/lib/auth";
 
 const axiosInstance = axios.create({
   baseURL: process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000",
@@ -7,6 +8,15 @@ const axiosInstance = axios.create({
     "Content-Type": "application/json",
   },
   timeout: 15000,
+});
+
+axiosInstance.interceptors.request.use((config) => {
+  const token = getStoredToken();
+  if (token) {
+    config.headers = config.headers ?? {};
+    config.headers.Authorization = `Bearer ${token}`;
+  }
+  return config;
 });
 
 axiosInstance.interceptors.response.use(
@@ -25,7 +35,7 @@ axiosInstance.interceptors.response.use(
       reqUrl.includes("/api/auth/change-password");
 
     if (status === 401 && !isPublicAuthCall && typeof window !== "undefined") {
-      localStorage.removeItem("user");
+      clearAuth();
       const reason = code === "SESSION_REVOKED" ? "?reason=session_revoked" : "";
       if (!window.location.pathname.startsWith("/login")) {
         window.location.href = `/login${reason}`;
@@ -33,7 +43,7 @@ axiosInstance.interceptors.response.use(
     }
 
     if (status === 403 && code === "ACCOUNT_SUSPENDED" && typeof window !== "undefined") {
-      localStorage.removeItem("user");
+      clearAuth();
       if (!window.location.pathname.startsWith("/login")) {
         window.location.href = "/login?reason=suspended";
       }

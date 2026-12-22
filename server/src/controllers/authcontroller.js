@@ -209,6 +209,7 @@ const register = async (req, res) => {
 
     return res.status(201).json({
       requiresVerification: false,
+      token,
       user: sanitizeUser(user, permissions, settings),
     });
   } catch (err) {
@@ -628,6 +629,7 @@ const login = async (req, res) => {
     const sanitized = sanitizeUser(user, permissions, settings);
 
     res.json({
+      token,
       user: sanitized,
       revokedPriorSessions: revokedCount,
       passwordPolicyStatus: sanitized.passwordPolicyStatus,
