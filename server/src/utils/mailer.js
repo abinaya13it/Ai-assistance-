@@ -1,34 +1,41 @@
 
 async function sendMail({ to, subject, text, html }) {
-  const apiKey = process.env.RESEND_API_KEY;
+  const apiKey = process.env.BREVO_API_KEY;
   const from = process.env.MAIL_FROM;
 
   if (!apiKey || !from) {
-    console.error("Resend configuration is missing.");
+    console.error("Brevo configuration is missing.");
     return { delivered: false };
   }
 
   try {
-    const response = await fetch("https://api.resend.com/emails", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        from,
-        to: [to],
-        subject,
-        text,
-        html,
-      }),
-      signal: AbortSignal.timeout(15000),
-    });
+    const response = await fetch(
+      "https://api.brevo.com/v3/smtp/email",
+      {
+        method: "POST",
+        headers: {
+          "api-key": apiKey,
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({
+          sender: {
+            name: "MockInterview",
+            email: from,
+          },
+          to: [{ email: to }],
+          subject,
+          textContent: text,
+          htmlContent: html,
+        }),
+        signal: AbortSignal.timeout(15000),
+      }
+    );
 
     const result = await response.json();
 
     if (!response.ok) {
-      console.error("Resend API error:", result);
+      console.error("Brevo API error:", result);
 
       return {
         delivered: false,
@@ -36,11 +43,11 @@ async function sendMail({ to, subject, text, html }) {
       };
     }
 
-    console.log("Email accepted by Resend:", result.id);
+    console.log("Email accepted by Brevo:", result.messageId);
 
     return {
       delivered: true,
-      id: result.id,
+      id: result.messageId,
     };
   } catch (error) {
     console.error("Mailer error:", error.message);
