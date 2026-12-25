@@ -668,8 +668,7 @@ function appendHistorySnapshot(profile, report, trigger) {
 
 // ── Background/Automatic Sync Hook for Interview Completion ──
 async function syncReadinessOnInterviewComplete(userId) {
-  const profile = await PlacementProfile.findOne({ userId });
-  if (!profile) return null;
+  const profile = await getOrCreateProfile(userId);
 
   const interviews = await Interview.find({ userId, isComplete: true }).sort({
     createdAt: 1,

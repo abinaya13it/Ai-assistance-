@@ -247,6 +247,24 @@ describe("Task 1, Task 2, and Task 3 comprehensive checks", () => {
         ["Explain the difference between REST and GraphQL APIs"],
       ),
     ).toBe(true);
+    // Semantic / concept-level duplicate: different wording, same React render optimization concept
+    expect(
+      isDuplicateQuestion(
+        "How can you avoid unnecessary re-renders and improve rendering performance in React using memoization?",
+        [
+          "When would you apply React.memo or useCallback to optimize React component rendering?",
+        ],
+      ),
+    ).toBe(true);
+    // Distinct concept should NOT be flagged as duplicate
+    expect(
+      isDuplicateQuestion(
+        "How does database B-Tree indexing accelerate selective SQL queries?",
+        [
+          "When would you apply React.memo or useCallback to optimize React component rendering?",
+        ],
+      ),
+    ).toBe(false);
   });
 
   test("Task 2: missing-data policy redistributes available component weights", () => {
@@ -349,6 +367,8 @@ describe("Task 1, Task 2, and Task 3 comprehensive checks", () => {
     });
     expect(startRes.status).toBe(201);
     expect(startRes.body.companyProfile.passingBar).toBe(80);
+    expect(startRes.body.difficulty).toBe("Hard");
+    expect(startRes.body.defaultDifficulty).toBe("Hard");
     const sid = startRes.body.sessionId;
 
     // Skip all 5 questions without requiring Groq API key -> completes cleanly
@@ -360,6 +380,8 @@ describe("Task 1, Task 2, and Task 3 comprehensive checks", () => {
         skipped: true,
       });
       expect(lastRes.status).toBe(200);
+      expect(lastRes.body.difficulty).toBe("Hard");
+      expect(lastRes.body.difficultyAction).toBe("maintain");
     }
 
     expect(lastRes.body.isComplete).toBe(true);

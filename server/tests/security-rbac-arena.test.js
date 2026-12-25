@@ -436,12 +436,15 @@ describe("Enterprise Security, RBAC, Skill Quiz, Arena, and Interview Engine", (
     const getRes = await agent.get(`/api/arena/challenges/${challenge._id}`);
     expect(getRes.status).toBe(200);
     expect(getRes.body.challenge.questions[0].correctIndex).toBeUndefined();
+    expect(getRes.body.startedAt).toBeTruthy();
 
+    // Client tries to spoof timeTakenSec = 1; server computes elapsed time from startedAt
     const firstAttempt = await agent
       .post(`/api/arena/challenges/${challenge._id}/submit`)
-      .send({ answers: { q1: 2 }, timeTakenSec: 30 });
+      .send({ answers: { q1: 2 }, timeTakenSec: 1 });
     expect(firstAttempt.status).toBe(201);
     expect(firstAttempt.body.attempt.score).toBe(100);
+    expect(firstAttempt.body.attempt.timeTakenSec).toBeGreaterThanOrEqual(1);
 
     const secondAttempt = await agent
       .post(`/api/arena/challenges/${challenge._id}/submit`)

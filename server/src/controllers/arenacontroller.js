@@ -71,10 +71,34 @@ const getChallengeById = async (req, res) => {
       challengeId: challenge._id,
     });
 
+    // Record server-side start timestamp on first view of an uncompleted challenge
+    let startedAt = null;
+    if (!attempt) {
+      let stats = await UserArenaStats.findOne({ userId: req.userId });
+      if (!stats) {
+        stats = await UserArenaStats.create({ userId: req.userId });
+      }
+      const chKey = challenge._id.toString();
+      const activeStarts =
+        stats.activeStarts && typeof stats.activeStarts === "object"
+          ? { ...stats.activeStarts }
+          : {};
+      if (!activeStarts[chKey]) {
+        activeStarts[chKey] = new Date().toISOString();
+        stats.activeStarts = activeStarts;
+        if (typeof stats.markModified === "function") {
+          stats.markModified("activeStarts");
+        }
+        await stats.save();
+      }
+      startedAt = activeStarts[chKey];
+    }
+
     res.json({
       challenge: sanitizeChallengeForClient(challenge),
       completed: Boolean(attempt),
       attempt: attempt || null,
+      startedAt,
     });
   } catch (err) {
     res.status(500).json({ message: "Failed to load challenge", error: err.message });
@@ -105,11 +129,28 @@ const submitChallengeAttempt = async (req, res) => {
       });
     }
 
-    const { answers = {}, timeTakenSec = challenge.timeLimitSec } = req.body || {};
-    const safeTime = Math.max(
-      1,
-      Math.min(Number(timeTakenSec) || challenge.timeLimitSec, 7200),
-    );
+    const { answers = {} } = req.body || {};
+
+    // Compute elapsed time strictly on the server (ignore client-supplied timeTakenSec)
+    const chKey = challenge._id.toString();
+    const statsForTimer = await UserArenaStats.findOne({ userId: req.userId });
+    const serverStartIso = statsForTimer?.activeStarts?.[chKey];
+    let safeTime = challenge.timeLimitSec; // Conservative default (0 time bonus) if never started via GET
+    if (serverStartIso) {
+      const startMs = new Date(serverStartIso).getTime();
+      if (Number.isFinite(startMs)) {
+        const elapsedSec = Math.max(1, Math.round((now.getTime() - startMs) / 1000));
+        safeTime = Math.min(elapsedSec, 7200);
+      }
+      // Clear consumed start timestamp
+      const nextStarts = { ...(statsForTimer.activeStarts || {}) };
+      delete nextStarts[chKey];
+      statsForTimer.activeStarts = nextStarts;
+      if (typeof statsForTimer.markModified === "function") {
+        statsForTimer.markModified("activeStarts");
+      }
+      await statsForTimer.save();
+    }
 
     let correctCount = 0;
     const breakdown = [];

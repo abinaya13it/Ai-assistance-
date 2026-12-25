@@ -51,6 +51,8 @@ const UserArenaStatsSchema = new mongoose.Schema(
     },
     badges: { type: [BadgeSchema], default: [] },
     rankHistory: { type: [RankHistorySchema], default: [] },
+    // Server-side start timestamps keyed by challengeId to prevent client time spoofing
+    activeStarts: { type: mongoose.Schema.Types.Mixed, default: () => ({}) },
   },
   { timestamps: true },
 );

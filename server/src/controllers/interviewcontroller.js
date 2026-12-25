@@ -118,17 +118,155 @@ function isRepeatedAnswer(answer, difficultyHistory = []) {
   });
 }
 
+const QUESTION_STOP_WORDS = new Set([
+  "a", "an", "the", "is", "are", "was", "were", "be", "been", "being",
+  "what", "which", "who", "how", "why", "when", "where", "explain", "describe",
+  "tell", "walk", "through", "can", "could", "would", "should", "do", "does",
+  "did", "you", "your", "in", "on", "at", "of", "for", "to", "from", "with",
+  "about", "between", "and", "or", "but", "if", "that", "this", "these",
+  "those", "it", "its", "as", "by", "into", "during", "when", "an", "give",
+  "provide", "example", "examples", "question", "compare", "difference",
+  "differences", "discuss", "approach", "approaches", "use", "using", "used",
+  "best", "way", "ways", "make", "makes", "handle", "work", "works",
+]);
+
+const CONCEPT_GROUPS = [
+  ["react", "render", "rerender", "memo", "usememo", "usecallback", "optim", "virtual", "reconcil", "perform"],
+  ["react", "hook", "useeffect", "uselayouteffect", "usestate", "custom", "lifecycle", "depend"],
+  ["react", "state", "context", "redux", "zustand", "prop", "drill", "manag"],
+  ["database", "index", "btree", "query", "optim", "slow", "scan", "explain", "sql"],
+  ["cache", "redis", "invalidat", "ttl", "lru", "evict", "hit", "miss"],
+  ["async", "await", "promise", "event", "loop", "microtask", "macrotask", "concurren", "nonblock"],
+  ["auth", "jwt", "cookie", "session", "oauth", "csrf", "xss", "token", "secur"],
+  ["scale", "load", "balanc", "shard", "replicat", "partition", "distribut", "throughput", "latency"],
+  ["api", "rest", "graphql", "http", "status", "idempoten", "rate", "limit", "paginat"],
+  ["test", "unit", "integrat", "mock", "coverage", "debug", "error", "observ", "log"],
+];
+
+function stemToken(token = "") {
+  const t = String(token).toLowerCase();
+  if (t.length <= 4) return t;
+  return t
+    .replace(/(ing|tion|sion|ment|ness|able|ible|ized|ised|ize|ise|ies|ers|ed|es|s)$/i, "")
+    .slice(0, 12);
+}
+
+function extractContentTokens(text = "") {
+  return normalizeText(text)
+    .split(" ")
+    .filter((t) => t.length >= 2 && !QUESTION_STOP_WORDS.has(t))
+    .map(stemToken)
+    .filter(Boolean);
+}
+
+function cosineTokenSimilarity(tokensA = [], tokensB = []) {
+  if (!tokensA.length || !tokensB.length) return 0;
+  const freqA = new Map();
+  const freqB = new Map();
+  for (const t of tokensA) freqA.set(t, (freqA.get(t) || 0) + 1);
+  for (const t of tokensB) freqB.set(t, (freqB.get(t) || 0) + 1);
+  let dot = 0;
+  for (const [t, cA] of freqA.entries()) {
+    if (freqB.has(t)) dot += cA * freqB.get(t);
+  }
+  const magA = Math.sqrt([...freqA.values()].reduce((s, v) => s + v * v, 0));
+  const magB = Math.sqrt([...freqB.values()].reduce((s, v) => s + v * v, 0));
+  return magA && magB ? dot / (magA * magB) : 0;
+}
+
+function tokenSetJaccard(tokensA = [], tokensB = []) {
+  const setA = new Set(tokensA);
+  const setB = new Set(tokensB);
+  if (!setA.size || !setB.size) return 0;
+  let intersection = 0;
+  for (const t of setA) {
+    if (setB.has(t)) intersection += 1;
+  }
+  return intersection / (setA.size + setB.size - intersection);
+}
+
+function conceptOverlapScore(tokensA = [], tokensB = []) {
+  const setA = new Set(tokensA);
+  const setB = new Set(tokensB);
+  let maxMatch = 0;
+  for (const group of CONCEPT_GROUPS) {
+    let matchesA = 0;
+    let matchesB = 0;
+    let shared = 0;
+    for (const key of group) {
+      const hasA = [...setA].some((t) => t.startsWith(key) || key.startsWith(t));
+      const hasB = [...setB].some((t) => t.startsWith(key) || key.startsWith(t));
+      if (hasA) matchesA += 1;
+      if (hasB) matchesB += 1;
+      if (hasA && hasB) shared += 1;
+    }
+    if (matchesA >= 2 && matchesB >= 2 && shared >= 2) {
+      if (shared >= 3) return 1;
+      const ratio = shared / Math.min(matchesA, matchesB);
+      if (ratio > maxMatch) maxMatch = ratio;
+    }
+  }
+  return maxMatch;
+}
+
 function isDuplicateQuestion(candidate, askedQuestions = []) {
   const normalized = normalizeText(candidate);
   if (!normalized) return true;
   const wordCount = normalized.split(" ").filter(Boolean).length;
+  const candContent = extractContentTokens(candidate);
 
   return askedQuestions.some((q) => {
     const prevNorm = normalizeText(q);
     if (!prevNorm) return false;
     if (normalized === prevNorm) return true;
-    return wordCount >= 5 && jaccardSimilarity(normalized, prevNorm) >= 0.78;
+    if (wordCount >= 5 && jaccardSimilarity(normalized, prevNorm) >= 0.78) {
+      return true;
+    }
+
+    // Concept-level / semantic overlap on stopword-filtered stemmed tokens
+    const prevContent = extractContentTokens(q);
+    if (candContent.length >= 3 && prevContent.length >= 3) {
+      if (tokenSetJaccard(candContent, prevContent) >= 0.55) return true;
+      if (cosineTokenSimilarity(candContent, prevContent) >= 0.62) return true;
+      if (conceptOverlapScore(candContent, prevContent) >= 0.66) return true;
+    }
+    return false;
   });
+}
+
+async function isSemanticDuplicateQuestionAI(candidate, askedQuestions = []) {
+  if (!candidate || !askedQuestions.length) return false;
+  if (isDuplicateQuestion(candidate, askedQuestions)) return true;
+  if (!process.env.GROQ_API_KEY) return false;
+
+  try {
+    const list = askedQuestions
+      .map((q, i) => `${i + 1}. ${q}`)
+      .join("\n");
+    const response = await callGroqWithRetry(
+      {
+        model: MODEL_NAME,
+        messages: [
+          {
+            role: "system",
+            content:
+              'You detect semantically duplicate interview questions. Return ONLY valid JSON: {"duplicate": true | false, "reason": "short reason"}. Mark duplicate=true ONLY if the candidate question tests the exact same core concept as an already asked question (even with completely different wording). Legitimate follow-up questions advancing to a distinct subtopic are NOT duplicates.',
+          },
+          {
+            role: "user",
+            content: `Already asked questions:\n${list}\n\nCandidate next question:\n${candidate}`,
+          },
+        ],
+        temperature: 0,
+        max_tokens: 120,
+      },
+      0,
+    );
+    const parsed = parseJsonObject(response.choices[0]?.message?.content || "");
+    return parsed?.duplicate === true;
+  } catch {
+    return false;
+  }
 }
 
 function adjustDifficulty(currentDifficulty, requestedAction) {
@@ -256,7 +394,10 @@ Keep the question clear and self-contained.`;
       });
 
       const candidate = completion.choices[0]?.message?.content?.trim();
-      if (candidate && !isDuplicateQuestion(candidate, askedQuestions)) {
+      if (
+        candidate &&
+        !(await isSemanticDuplicateQuestionAI(candidate, askedQuestions))
+      ) {
         return candidate;
       }
     } catch (err) {
@@ -364,7 +505,10 @@ Respond ONLY with valid JSON:
         typeof parsed?.nextQuestion === "string"
           ? parsed.nextQuestion.trim()
           : "";
-      if (candidate && !isDuplicateQuestion(candidate, askedQuestions)) {
+      if (
+        candidate &&
+        !(await isSemanticDuplicateQuestionAI(candidate, askedQuestions))
+      ) {
         nextQuestion = candidate;
       } else {
         nextQuestion = await generateUniqueQuestion({
@@ -1016,6 +1160,7 @@ module.exports = {
   getInterview,
   // Exported for unit tests
   isDuplicateQuestion,
+  isSemanticDuplicateQuestionAI,
   isRepeatedAnswer,
   isSkipInput,
   adjustDifficulty,
